@@ -1474,3 +1474,68 @@ def test_legacy_1_0_bundle_without_mapping_type_column_still_loads_and_groups(
     ) as cascade:
         artifact = cascade.align_artifact(cascade.make_request(CONCORDANT))
         assert artifact.decision.concordance_state is ConcordanceState.MULTI_SOURCE_CONCORDANT
+
+
+def test_store_family_links_resolves_direct_and_hub_keys_and_ignores_non_identity(
+    tmp_path: Path,
+) -> None:
+    from tests.lexicon_support import AGREE_DIRECT, AGREE_HUB, agreement_rows
+
+    rows = agreement_rows()
+    rows["xrefs"].extend(
+        [
+            {
+                "vocabulary_id": "MeSH",
+                "concept_code": "D-AGREE-DIRECT",
+                "key_type": "RxNorm",
+                "key_value": "1002",
+                "mapping_type": "classification_code",
+            },
+            {
+                "vocabulary_id": "MeSH",
+                "concept_code": "D-AGREE-HUB",
+                "key_type": "UNII",
+                "key_value": "U-CLASS",
+                "mapping_type": "classification_code",
+            },
+            {
+                "vocabulary_id": "RxNorm",
+                "concept_code": "1002",
+                "key_type": "UNII",
+                "key_value": "U-CLASS",
+                "mapping_type": "classification_code",
+            },
+        ]
+    )
+    bundle, manifest = build_bundle(tmp_path, **rows)
+    opened = LexiconStore(bundle, expected_sha256=manifest.bundle_sha256)
+    try:
+        assert AGREE_DIRECT and AGREE_HUB
+        assert opened.family_links(
+            [("MeSH", "D-AGREE-DIRECT")],
+            family=["RxNorm"],
+            key_types=manifest.default_equivalence_keys(),
+        ) == {("RxNorm", "1101"): ("MeSH", "D-AGREE-DIRECT", "RxNorm", "1101")}
+
+        assert opened.family_links(
+            [("MeSH", "D-AGREE-HUB")],
+            family=["RxNorm"],
+            key_types=manifest.default_equivalence_keys(),
+        ) == {("RxNorm", "1102"): ("MeSH", "D-AGREE-HUB", "UNII", "U-AGREE-HUB")}
+
+        # Narrowing key_types disables hub linking while preserving direct RxNorm key linking
+        assert (
+            opened.family_links(
+                [("MeSH", "D-AGREE-HUB")],
+                family=["RxNorm"],
+                key_types=["RxNorm"],
+            )
+            == {}
+        )
+        assert opened.family_links(
+            [("MeSH", "D-AGREE-DIRECT")],
+            family=["RxNorm"],
+            key_types=["RxNorm"],
+        ) == {("RxNorm", "1101"): ("MeSH", "D-AGREE-DIRECT", "RxNorm", "1101")}
+    finally:
+        opened.close()

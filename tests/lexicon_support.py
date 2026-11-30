@@ -30,6 +30,18 @@ CONFLICT = "Alphasalt"  # an over-broad UNII key merges a salt with its base
 ACRONYM = "EXA"  # too short to resolve by name
 MESH_ONLY = "Meshonlyname"  # only MeSH has it; no RxNorm concept in the group
 TYPO = "ExampleAlpah"  # no exact match anywhere
+AGREE_DIRECT = "ExampleAgreeDirect"  # RxNorm BN + MeSH linked to RxNorm PIN -> same IN
+AGREE_HUB = "ExampleAgreeHub"  # RxNorm BN + MeSH linked via UNII hub to RxNorm PIN -> same IN
+DISAGREE_ING = "ExampleDisagreeIng"  # RxNorm BN (1001) + MeSH linked to RxNorm 1002 -> disagree
+DISAGREE_TWO = "ExampleDisagreeTwo"  # RxNorm BN (1001) + MeSH with two routes (1001, 1002)
+AGREE_TWO_PINS = "ExampleTwoPins"  # RxNorm PIN 1101 + PIN 1102 from distinct sources -> agree on IN
+AGREEMENT_ROWS = (
+    AGREE_DIRECT,
+    AGREE_HUB,
+    DISAGREE_ING,
+    DISAGREE_TWO,
+    AGREE_TWO_PINS,
+)
 
 DECLARATION = LexiconDeclaration.model_validate(
     {
@@ -182,6 +194,108 @@ def build_bundle(
     source = write_sources(root / "source", **overrides)
     bundle = root / "bundle"
     return bundle, build_lexicon(source, bundle, declaration=DECLARATION)
+
+
+def agreement_rows() -> dict[str, list[dict[str, Any]]]:
+    """Additive lexicon rows exercising cross-group target agreement and collisions."""
+    base = source_rows()
+    concepts = [
+        *base["concepts"],
+        *[
+            {
+                "vocabulary_id": vocabulary,
+                "concept_code": code,
+                "concept_name": name,
+                "concept_class": klass,
+                "status": "active",
+                "replaced_by": "",
+                "valid_start_date": "",
+                "valid_end_date": "",
+                "name_source": "",
+            }
+            for vocabulary, code, name, klass in [
+                ("MeSH", "D-AGREE-DIRECT", AGREE_DIRECT, "descriptor"),
+                ("MeSH", "D-AGREE-HUB", AGREE_HUB, "descriptor"),
+                ("UNII", "U-AGREE-HUB", "Hub substance", "substance"),
+                ("MeSH", "D-DISAGREE-ING", DISAGREE_ING, "descriptor"),
+                ("MeSH", "D-TWO-ROUTES", DISAGREE_TWO, "descriptor"),
+            ]
+        ],
+    ]
+    synonyms = [
+        *base["synonyms"],
+        {"vocabulary_id": "RxNorm", "concept_code": "3001", "synonym": AGREE_DIRECT, "source": ""},
+        {"vocabulary_id": "RxNorm", "concept_code": "3001", "synonym": AGREE_HUB, "source": ""},
+        {"vocabulary_id": "RxNorm", "concept_code": "3001", "synonym": DISAGREE_ING, "source": ""},
+        {"vocabulary_id": "RxNorm", "concept_code": "3001", "synonym": DISAGREE_TWO, "source": ""},
+        {
+            "vocabulary_id": "RxNorm",
+            "concept_code": "1101",
+            "synonym": AGREE_TWO_PINS,
+            "source": "",
+        },
+        {
+            "vocabulary_id": "RxNorm",
+            "concept_code": "1102",
+            "synonym": AGREE_TWO_PINS,
+            "source": "FDA SRS",
+        },
+    ]
+    xrefs = [
+        *[{**row, "mapping_type": ""} for row in base["xrefs"]],
+        {
+            "vocabulary_id": "MeSH",
+            "concept_code": "D-AGREE-DIRECT",
+            "key_type": "RxNorm",
+            "key_value": "1101",
+            "mapping_type": "exact_1to1",
+        },
+        {
+            "vocabulary_id": "MeSH",
+            "concept_code": "D-AGREE-HUB",
+            "key_type": "UNII",
+            "key_value": "U-AGREE-HUB",
+            "mapping_type": "exact_1to1",
+        },
+        {
+            "vocabulary_id": "RxNorm",
+            "concept_code": "1102",
+            "key_type": "UNII",
+            "key_value": "U-AGREE-HUB",
+            "mapping_type": "exact_1to1",
+        },
+        {
+            "vocabulary_id": "MeSH",
+            "concept_code": "D-DISAGREE-ING",
+            "key_type": "RxNorm",
+            "key_value": "1002",
+            "mapping_type": "exact_1to1",
+        },
+        {
+            "vocabulary_id": "MeSH",
+            "concept_code": "D-TWO-ROUTES",
+            "key_type": "RxNorm",
+            "key_value": "1001",
+            "mapping_type": "exact_1to1",
+        },
+        {
+            "vocabulary_id": "MeSH",
+            "concept_code": "D-TWO-ROUTES",
+            "key_type": "RxNorm",
+            "key_value": "1002",
+            "mapping_type": "exact_1to1",
+        },
+    ]
+    return {
+        "concepts": concepts,
+        "synonyms": synonyms,
+        "relationships": base["relationships"],
+        "xrefs": xrefs,
+    }
+
+
+def agreement_bundle(root: Path) -> tuple[Path, LexiconManifest]:
+    return build_bundle(root, **agreement_rows())
 
 
 def lexicon_profile(

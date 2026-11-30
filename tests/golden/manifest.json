@@ -1,5 +1,5 @@
 {
-  "baseline_id": "wp8-model-readiness-synthetic-v10",
+  "baseline_id": "mprint-target-agreement-synthetic-v11",
   "baseline_source": "unwrapped BioSemAlign.align_batch_records",
   "comparison": "all rows and semantic fields exact after named volatile-field normalization",
   "counts": {
@@ -7,7 +7,7 @@
     "skipped": 1,
     "success": 13
   },
-  "expected_records_sha256": "03781b9388a46f9c9f37ebf4b3317d0224c8021d1448410184859aca47ea8413",
+  "expected_records_sha256": "ae00a6062a14d7ad9249f0450d2fe0ec58a5f6824b534ef0513c21d06b24bb90",
   "fixture_provenance": "invented offline responses; no terminology or patient data",
   "input_sha256": "39b1b2477683f06e8376da66e4dd0f10dbdd279a18c74a24a66a191cad6b8c11",
   "normalization": [
@@ -22,6 +22,6 @@
   "resource_fixture_sha256": "c7f31953072dd78a1241d2699ad338438cb102a4ece2edcabb76f4604c68be42",
   "source_release_validation": "not implemented",
   "source_shape": "synthetic FAERS-shaped rows, not a validated FAERS release",
-  "supersedes": "wp4-keep-most-specific-code-synthetic-v9 (adds uses_model, model_calls, model-suggestion marks, allow_model_auto_abstain, rules@0.5.0, and routing@0.3.0; zero concept, loss, readiness, validation, or routing change)",
+  "supersedes": "wp8-model-readiness-synthetic-v10 (adds EquivalenceGroup.linked, schema 0.5.0, standard@0.3.0, concordant@0.4.0; zero concept, loss, readiness, validation, or routing change)",
   "terminology_release": "synthetic-rxnorm-v1"
 }

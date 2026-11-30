@@ -16,7 +16,7 @@ from biosemalign.modules.link.package_builder import (
     enforce_relationship_policy,
 )
 from biosemalign.modules.link.standard import MergeStrategy, StandardLinker, _standard_factory
-from biosemalign.modules.link.targets import Reached, derive_link_set, targets_at
+from biosemalign.modules.link.targets import Reached, derive_link_set, group_targets, targets_at
 from biosemalign.modules.registry import register
 
 __all__ = [
@@ -36,6 +36,7 @@ __all__ = [
     "enrich_candidates",
     "fuse_candidates",
     "fuse_ranked",
+    "group_targets",
     "rank_key",
     "supported_predicates",
     "targets_at",

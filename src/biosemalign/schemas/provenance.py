@@ -173,8 +173,9 @@ class TierAttempt(BioSemAlignModel):
     """What one tier did with an SAU, and why it passed if it did.
 
     A tier that assesses concordance also records every exact match it saw —
-    each vocabulary's code, grouped by equivalence, linked to the target or
-    not. Coding is never lost when a tier passes: the final artifact carries
+    each vocabulary's code, grouped by equivalence in ``members``, alongside any
+    target-family ``linked`` via concepts attached during collision linking.
+    Coding is never lost when a tier passes: the final artifact carries
     only the last tier's package, but every tier's matches stay here.
     """
 

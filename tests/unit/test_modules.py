@@ -636,3 +636,93 @@ def test_bulk_tools_refuse_a_granularity_the_spec_lacks(
         bundle, terms, tmp_path / "pin", text_column="drugname", granularity="precise_ingredient"
     )
     assert report.coded_terms == 1
+
+
+def test_equivalence_group_rejects_member_and_linked_overlap() -> None:
+    with pytest.raises(ValidationError, match="overlap members"):
+        EquivalenceGroup(
+            members=[_member("MeSH", "D1"), _member("RxNorm", "1001")],
+            linked=[QualifiedCode(vocabulary="rxnorm", concept_code="1001")],
+        )
+
+
+def test_derive_link_set_uses_linked_as_via_only_and_group_targets_handles_edge_cases() -> None:
+    from biosemalign.modules.link import group_targets
+
+    package = KnowledgePackage(
+        sau_id="SAU-LINKED",
+        candidates=[
+            _family("RxNorm", "1101", "PIN", "1001"),
+            _family("RxNorm", "1102", "PIN", "1002"),
+        ],
+        concordance=ConcordanceAssessment(
+            state=ConcordanceState.CROSS_VOCAB_COLLISION,
+            groups=[
+                EquivalenceGroup(
+                    members=[_member("MeSH", "D1")],
+                    linked=[_member("RxNorm", "1101")],
+                ),
+                EquivalenceGroup(
+                    members=[_member("MeSH", "D2")],
+                    linked=[_member("RxNorm", "1102")],
+                ),
+                EquivalenceGroup(
+                    members=[_member("MeSH", "D3")],
+                    linked=[_member("RxNorm", "1101"), _member("RxNorm", "1102")],
+                ),
+                EquivalenceGroup(members=[_member("MeSH", "D-NONE")]),
+            ],
+        ),
+    )
+    links = derive_link_set(package, RXNORM, "ingredient")
+    # linked concepts act as vias only, never sources, and never emit trailing self-links
+    assert {(lnk.source.vocabulary, lnk.source.concept_code) for lnk in links.links} == {
+        ("MeSH", "D1"),
+        ("MeSH", "D2"),
+        ("MeSH", "D3"),
+    }
+    assert {
+        (lnk.source.concept_code, lnk.via.concept_code, lnk.target.concept_code)
+        for lnk in links.links
+    } == {
+        ("D1", "1101", "1001"),
+        ("D2", "1102", "1002"),
+        ("D3", "1101", "1001"),
+        ("D3", "1102", "1002"),
+    }
+    assert {(c.vocabulary, c.concept_code) for c in links.ambiguous} == {("MeSH", "D3")}
+
+    packaged = package.model_copy(update={"links": links})
+    targets = group_targets(packaged)
+    assert targets == [
+        frozenset({("RxNorm", "1001")}),
+        frozenset({("RxNorm", "1002")}),
+        None,
+        frozenset(),
+    ]
+
+    # Non-union check: two singletons + explicit union group without ambiguity (via one candidate)
+    no_amb = KnowledgePackage(
+        sau_id="SAU-NO-AMB",
+        candidates=[
+            _family("RxNorm", "3001", "BN", "1001"),
+            _family("RxNorm", "3002", "BN", "1002"),
+            _family("RxNorm", "2002", "MIN", "1001", "1002"),
+        ],
+        concordance=ConcordanceAssessment(
+            state=ConcordanceState.CROSS_VOCAB_COLLISION,
+            groups=[
+                EquivalenceGroup(members=[_member("RxNorm", "3001")]),
+                EquivalenceGroup(members=[_member("RxNorm", "3002")]),
+                EquivalenceGroup(members=[_member("RxNorm", "2002")]),
+            ],
+        ),
+    )
+    no_amb_links = derive_link_set(no_amb, RXNORM, "ingredient")
+    no_amb_targets = group_targets(no_amb.model_copy(update={"links": no_amb_links}))
+    assert no_amb_targets == [
+        frozenset({("RxNorm", "1001")}),
+        frozenset({("RxNorm", "1002")}),
+        frozenset({("RxNorm", "1001"), ("RxNorm", "1002")}),
+    ]
+    assert len(set(no_amb_targets)) == 3

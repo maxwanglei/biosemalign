@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased — Target agreement on cross-vocabulary collisions
+
+Core schema `0.5.0`. Artifacts serialized under `0.2.0`, `0.3.0`, and `0.4.0` verify unchanged via content-hash migration rules (`_FIELDS_ADDED_IN_0_5_0`).
+
+### Added
+
+- `EquivalenceGroup.linked` (`biosemalign.schemas.codes`) carrying target-family via concepts attached to colliding non-family equivalence groups, with model validation forbidding overlap with `group.members`; `decision.matched_codes` and flat `exact_matches` outputs continue to record `members` only.
+- `LexiconStore.family_links` (`biosemalign.knowledge.providers.lexicon`) resolving direct and hub target-family links for non-family members using ART-indexed identity xrefs (`xrefs_key`), in parity with `build_crosswalk`.
+- `group_targets` (`biosemalign.modules.link.targets`, re-exported from `biosemalign.modules.link`) computing per-group target concept sets (returning `None` for ambiguous groups and `frozenset()` for unlinked groups).
+- `target_agreement: bool = True` option on `ConcordantResolver` (`biosemalign.modules.resolve`), plus `progressive: bool = True` on `enrich_candidates`.
+- Backward-compatibility fixture `tests/golden/schema_0_4_0_records.jsonl` and regression coverage in `tests/unit/test_target_agreement.py`.
+
+### Changed
+
+- Bumped `SCHEMA_VERSION` to `"0.5.0"`, `StandardLinker.version` to `"0.3.0"`, and `ConcordantResolver.version` to `"0.4.0"`.
+- `StandardLinker` (`biosemalign.modules.link.standard`) links unlinked colliding groups into the target family on `CROSS_VOCAB_COLLISION` (attaching `RetrievalChannel.OFFICIAL_CROSSWALK` evidence, without progressive early stopping or adding `group.linked` to `members`), and `derive_link_set` treats `(*group.members, *group.linked)` as `via` concepts while keeping `group.members` alone as `source` concepts.
+- `ConcordantResolver` (`biosemalign.modules.resolve.concordant`) resolves `CROSS_VOCAB_COLLISION` when `target_agreement` is enabled and all groups unambiguously reach the exact same non-empty target concept set (checking `authority_sources` / multi-source threshold across the union of groups' sources and appending the agreed groups and targets to `proposal.rationale`).
+- `AlignmentArtifact` verification (`biosemalign.schemas.artifact`) requires every `group.linked` code to be absent from all matched `members`, present in `knowledge_package.candidates`, and backed by `OFFICIAL_CROSSWALK` evidence, and allows non-builtin `target_spec` link verification to route through `group.linked`.
+
 ## Unreleased — Lexicon contract 1.1 and typed xrefs
 
 Core schema `0.4.0`. Bundles under lexicon contract `1.0` continue to load unchanged.

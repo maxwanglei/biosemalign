@@ -896,3 +896,22 @@ def test_crosswalk_ignores_classification_code_xrefs(tmp_path: Path) -> None:
         "WHERE vocabulary_id = 'ATC' AND concept_code = 'Z99ZZ01'"
     ).fetchall()
     assert coded_atc == [("none", [], [])]
+
+
+def test_family_links_parity_with_bulk_crosswalk(linked: dict[str, Any], tmp_path: Path) -> None:
+    path, manifest = linked["bundle"]
+    audit_bundle(path, tmp_path / "audit", write_crosswalk=True)
+    rows = duckdb.sql(
+        f"SELECT vocabulary_id, concept_code, linked_concepts FROM '{tmp_path / 'audit' / 'code_to_ingredient.parquet'}' "
+        "WHERE link = 'key'"
+    ).fetchall()
+    assert rows
+    store = LexiconStore(path, expected_sha256=manifest.bundle_sha256)
+    try:
+        family = list(store.family("RxNorm"))
+        default_keys = manifest.default_equivalence_keys()
+        for vocab, code, linked_concepts in rows:
+            links = store.family_links([(vocab, code)], family=family, key_types=default_keys)
+            assert sorted(f"{v}:{c}" for v, c in links) == sorted(linked_concepts)
+    finally:
+        store.close()

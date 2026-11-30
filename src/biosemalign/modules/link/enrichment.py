@@ -61,13 +61,16 @@ def enrich_candidates(
     provider: KnowledgeProvider,
     profile: TaskProfile,
     max_hops: int | None = None,
+    progressive: bool = True,
 ) -> list[CandidateConcept]:
     """Attach permitted relationships progressively, in ranked batches.
 
-    Once a batch establishes a path to the requested target level, lower
-    ranked alternatives remain in the package but are not expanded. This keeps
-    large studies from paying relationship-call costs for candidates a
-    deterministic resolver cannot reach.
+    Once a batch establishes a path to the requested target level (when
+    ``progressive`` is True), lower ranked alternatives remain in the package
+    but are not expanded. This keeps large studies from paying
+    relationship-call costs for candidates a deterministic resolver cannot
+    reach. When assessing target agreement across colliding groups, callers set
+    ``progressive=False`` so every group's target-family candidates are expanded.
 
     Only candidates from the provider's own vocabulary are enriched; matches
     in other vocabularies are concordance evidence, not projection sources.
@@ -91,7 +94,7 @@ def enrich_candidates(
                 predicates=predicates,
                 max_hops=hops,
             )
-        if _target_granularity_is_evidenced(own[:stop], profile):
+        if progressive and _target_granularity_is_evidenced(own[:stop], profile):
             break
 
     return candidates
