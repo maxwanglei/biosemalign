@@ -38,6 +38,7 @@ from biosemalign.knowledge.lexicon.contract import (
     MANIFEST_FILE,
     NORMALIZER_VERSION,
     LexiconManifest,
+    is_identity_mapping_type,
 )
 from biosemalign.logging import get_logger
 from biosemalign.schemas.decision import ConceptValidation
@@ -53,7 +54,7 @@ __all__ = [
     "LexiconStore",
 ]
 
-LEXICON_PROVIDER_VERSION = "0.1.0"
+LEXICON_PROVIDER_VERSION = "0.2.0"
 
 #: Synonyms carried on each candidate; enough for lexical features and review
 #: without copying every name a large vocabulary holds for a concept.
@@ -190,9 +191,13 @@ class LexiconStore:
             int(key): str(source)
             for key, source in self._rows("SELECT source_key, source FROM sources")
         }
-        # Bundles built before relationships carried a source lack the column.
+        # Bundles built before relationships carried a source or xrefs carried
+        # mapping_type lack those columns.
         self._edge_source_column = any(
             row[0] == "assertion_source" for row in self._rows("DESCRIBE relationships")
+        )
+        self._xref_mapping_type_column = any(
+            row[0] == "mapping_type" for row in self._rows("DESCRIBE xrefs")
         )
 
     @property
@@ -503,6 +508,16 @@ class LexiconStore:
         for vocabulary, code in sorted(set(members)):
 
             def load(vocabulary: str = vocabulary, code: str = code) -> list[tuple[str, str]]:
+                if self._xref_mapping_type_column:
+                    return [
+                        (str(key_type), str(key_value))
+                        for key_type, key_value, mapping_type in self._rows(
+                            "SELECT key_type, key_value, mapping_type FROM xrefs "
+                            "WHERE vocabulary_id = ? AND concept_code = ?",
+                            [vocabulary, code],
+                        )
+                        if is_identity_mapping_type(mapping_type)
+                    ]
                 return [
                     (str(key_type), str(key_value))
                     for key_type, key_value in self._rows(

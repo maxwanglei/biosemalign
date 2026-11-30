@@ -112,7 +112,7 @@ def code_terms(
         target_id = _served(store, raw_target)
     finally:
         store.close()
-    keys = list(equivalence_keys) if equivalence_keys else served
+    keys = list(equivalence_keys) if equivalence_keys else manifest.default_equivalence_keys()
     spec = (
         profile.target_spec()
         if (profile is not None and target is None)

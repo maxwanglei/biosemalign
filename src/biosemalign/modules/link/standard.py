@@ -68,12 +68,12 @@ class StandardLinker:
         self.k = k
         self.concordance = concordance
         self.store = knowledge.lexicon
-        served = (
-            [v.vocabulary_id for v in self.store.manifest.vocabularies]
+        default_keys = (
+            self.store.manifest.default_equivalence_keys()
             if self.store is not None
             else [profile.target.terminology]
         )
-        self.equivalence_keys = sorted(set(equivalence_keys or served)) if concordance else []
+        self.equivalence_keys = sorted(set(equivalence_keys or default_keys)) if concordance else []
         self.conflict_vocabularies = (
             sorted(set(conflict_vocabularies))
             if concordance and conflict_vocabularies is not None

@@ -29,9 +29,11 @@ from biosemalign._version import __version__
 from biosemalign.enums import ConceptStatus
 from biosemalign.exceptions import ConfigurationError, LexiconError
 from biosemalign.knowledge.lexicon.contract import (
+    CARDINALITIES,
     INDEX_FILE,
     LEXICON_CONTRACT_VERSION,
     MANIFEST_FILE,
+    MAPPING_TYPES,
     NORMALIZER_VERSION,
     RANKED_INDEXES,
     TABLES,
@@ -65,6 +67,8 @@ DUCKDB_CONFIG: dict[str, Any] = {
 
 _BATCH_ROWS = 50_000
 _STATUSES = sorted(status.value for status in ConceptStatus)
+_MAPPING_TYPES = sorted(MAPPING_TYPES)
+_CARDINALITIES = sorted(CARDINALITIES)
 
 
 def bulk_config() -> dict[str, Any]:
@@ -185,7 +189,9 @@ def build_lexicon(
         with _connect(duckdb, partial) as con:
             _load_inputs(con, inputs)
             _validate(con, declaration)
+            key_type_aliases, identity_key_types = _compute_key_metadata(con, declaration)
             corpus = _build_synonyms(con, declaration, indexes[1:])
+            _build_xrefs(con, key_type_aliases)
             for kind in indexes[1:]:
                 _build_postings(con, kind, corpus[kind])
             _drop_working_tables(con)
@@ -209,6 +215,8 @@ def build_lexicon(
         vocabularies=declaration.vocabularies,
         source_aliases=declaration.source_aliases,
         relationship_families=declaration.relationship_families,
+        key_type_aliases=key_type_aliases,
+        identity_key_types=identity_key_types,
         row_counts=row_counts,
         indexes=indexes,
         bundle_sha256=bundle_digest(
@@ -218,6 +226,8 @@ def build_lexicon(
             vocabularies=declaration.vocabularies,
             source_aliases=declaration.source_aliases,
             relationship_families=declaration.relationship_families,
+            key_type_aliases=key_type_aliases,
+            identity_key_types=identity_key_types,
         ),
     )
     # The manifest is written last: its presence marks a complete bundle.
@@ -386,16 +396,9 @@ def _validate(con: duckdb.DuckDBPyConnection, declaration: LexiconDeclaration) -
     if duplicates:
         problems.append(f"concepts: {duplicates} duplicated (vocabulary_id, concept_code) key(s)")
 
-    invalid_status = con.execute(
-        "SELECT DISTINCT lower(trim(status)) FROM typed_concepts WHERE status IS NOT NULL "
-        "AND trim(status) <> '' AND NOT list_contains(?::VARCHAR[], lower(trim(status)))",
-        [_STATUSES],
-    ).fetchall()
-    if invalid_status:
-        problems.append(
-            f"concepts.status: unknown values {sorted(row[0] for row in invalid_status)}; "
-            f"allowed: {_STATUSES}"
-        )
+    _validate_allowed(con, problems, "concepts", "status", _STATUSES, transform="lower")
+    _validate_allowed(con, problems, "xrefs", "mapping_type", _MAPPING_TYPES, transform="lower")
+    _validate_allowed(con, problems, "xrefs", "cardinality", _CARDINALITIES, transform="upper")
 
     for column in ("valid_start_date", "valid_end_date"):
         bad = count(
@@ -454,6 +457,54 @@ def _validate(con: duckdb.DuckDBPyConnection, declaration: LexiconDeclaration) -
 
     if problems:
         raise LexiconError("lexicon contract violations:\n- " + "\n- ".join(problems))
+
+
+def _validate_allowed(
+    con: duckdb.DuckDBPyConnection,
+    problems: list[str],
+    table: str,
+    column: str,
+    allowed: list[str],
+    *,
+    transform: str,
+) -> None:
+    expr = f"{transform}(trim({column}))"
+    invalid = con.execute(
+        f"SELECT DISTINCT {expr} FROM typed_{table} WHERE {column} IS NOT NULL "
+        f"AND trim({column}) <> '' AND NOT list_contains(?::VARCHAR[], {expr})",
+        [allowed],
+    ).fetchall()
+    if invalid:
+        problems.append(
+            f"{table}.{column}: unknown values {sorted(row[0] for row in invalid)}; "
+            f"allowed: {allowed}"
+        )
+
+
+def _compute_key_metadata(
+    con: duckdb.DuckDBPyConnection, declaration: LexiconDeclaration
+) -> tuple[dict[str, str], list[str]]:
+    """Derive key-type aliases and cross-vocabulary ``self_id`` identity key types."""
+    declared_fold = {v.vocabulary_id.casefold() for v in declaration.vocabularies}
+    key_type_aliases: dict[str, str] = {}
+    identity_key_types: list[str] = []
+    rows = con.execute(
+        "SELECT trim(key_type) AS kt, "
+        "list(DISTINCT vocabulary_id ORDER BY vocabulary_id) AS vocabs, "
+        "bool_and(trim(key_value) = concept_code) AS all_match "
+        "FROM typed_xrefs "
+        "WHERE NULLIF(lower(trim(mapping_type)), '') = 'self_id' "
+        "GROUP BY 1 ORDER BY 1"
+    ).fetchall()
+    for key_type, vocabs, all_match in rows:
+        kt = str(key_type)
+        if kt.casefold() in declared_fold:
+            continue
+        if len(vocabs) == 1 and bool(all_match):
+            key_type_aliases[kt] = str(vocabs[0])
+        else:
+            identity_key_types.append(kt)
+    return key_type_aliases, sorted(identity_key_types)
 
 
 # -- index construction ------------------------------------------------------
@@ -594,15 +645,32 @@ def _build_synonyms(
         "GROUP BY ALL ORDER BY vocabulary_id_1, concept_code_1, predicate, vocabulary_id_2, "
         "concept_code_2"
     )
-    con.execute(
-        "CREATE TABLE xrefs AS SELECT DISTINCT vocabulary_id, concept_code, trim(key_type) AS "
-        "key_type, trim(key_value) AS key_value, NULLIF(trim(assertion_source), '') AS "
-        "assertion_source FROM typed_xrefs ORDER BY vocabulary_id, concept_code, key_type, key_value"
-    )
     return {
         kind: (documents[kind], lengths[kind] / documents[kind] if documents[kind] else 1.0)
         for kind in kinds
     }
+
+
+def _build_xrefs(con: duckdb.DuckDBPyConnection, key_type_aliases: dict[str, str]) -> None:
+    """Build ``xrefs`` table with canonicalized key types and optional metadata."""
+    if key_type_aliases:
+        alias_rows = [[raw, canonical] for raw, canonical in sorted(key_type_aliases.items())]
+        con.execute(
+            "CREATE TABLE key_type_aliases AS SELECT a[1] AS raw, a[2] AS canonical "
+            "FROM (SELECT unnest(?::VARCHAR[][]) AS a)",
+            [alias_rows],
+        )
+    else:
+        con.execute("CREATE TABLE key_type_aliases (raw VARCHAR, canonical VARCHAR)")
+    con.execute(
+        "CREATE TABLE xrefs AS SELECT DISTINCT x.vocabulary_id, x.concept_code, "
+        "COALESCE(a.canonical, trim(x.key_type)) AS key_type, trim(x.key_value) AS key_value, "
+        "NULLIF(trim(x.assertion_source), '') AS assertion_source, "
+        "NULLIF(lower(trim(x.mapping_type)), '') AS mapping_type, "
+        "NULLIF(upper(trim(x.cardinality)), '') AS cardinality "
+        "FROM typed_xrefs x LEFT JOIN key_type_aliases a ON a.raw = trim(x.key_type) "
+        "ORDER BY x.vocabulary_id, x.concept_code, key_type, key_value"
+    )
 
 
 def _drop_working_tables(con: duckdb.DuckDBPyConnection) -> None:
@@ -611,6 +679,7 @@ def _drop_working_tables(con: duckdb.DuckDBPyConnection) -> None:
         "synonym_distinct",
         "synonym_rows",
         "source_aliases",
+        "key_type_aliases",
         *(f"typed_{name}" for name in TABLES),
     ):
         con.execute(f"DROP TABLE IF EXISTS {table}")

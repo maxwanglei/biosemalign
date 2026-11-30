@@ -60,7 +60,7 @@ from biosemalign.knowledge.lexicon.build import (
     load_declaration,
     require_duckdb,
 )
-from biosemalign.knowledge.lexicon.contract import LexiconDeclaration
+from biosemalign.knowledge.lexicon.contract import LexiconDeclaration, identity_xref_sql
 
 __all__ = ["LINK_OVERLAYS", "LinkReport", "RuleResult", "derive_links"]
 
@@ -231,7 +231,8 @@ def _load_base(context: LinkContext, base: Path) -> None:
     )
     con.execute(
         "CREATE TABLE base_xrefs AS SELECT vocabulary_id, concept_code, trim(key_type) AS "
-        "key_type, trim(key_value) AS key_value FROM typed_xrefs"
+        "key_type, trim(key_value) AS key_value, NULLIF(lower(trim(mapping_type)), '') AS "
+        "mapping_type FROM typed_xrefs"
     )
     for table in ("concepts", "synonyms", "relationships", "xrefs"):
         con.execute(f"DROP TABLE typed_{table}")
@@ -277,8 +278,8 @@ def _write_overlays(con: Any, output: Path) -> dict[str, int]:
             "AS assertion_source FROM emit_xrefs e WHERE e.overlay = ? AND NOT EXISTS ("
             "SELECT 1 FROM base_xrefs b WHERE b.vocabulary_id = e.vocabulary_id "
             "AND b.concept_code = e.concept_code AND b.key_type = e.key_type "
-            "AND b.key_value = e.key_value) GROUP BY vocabulary_id, concept_code, key_type, "
-            "key_value ORDER BY ALL",
+            f"AND b.key_value = e.key_value AND {identity_xref_sql('b')}) "
+            "GROUP BY vocabulary_id, concept_code, key_type, key_value ORDER BY ALL",
             [overlay],
         )
         rows[overlay] = _copy(con, f"out_{overlay}", directory / "xrefs.parquet")

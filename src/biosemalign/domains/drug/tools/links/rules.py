@@ -17,6 +17,7 @@ from biosemalign.domains.drug.tools.links.common import (
     LinkContext,
     RuleResult,
 )
+from biosemalign.knowledge.lexicon.contract import identity_xref_sql
 
 __all__ = [
     "rule_brand_names",
@@ -74,10 +75,12 @@ def rule_precise_ingredients(context: LinkContext, *, athena: bool) -> RuleResul
         "CREATE TABLE r1_maps AS SELECT DISTINCT s.v, s.c, i.vocabulary_id AS iv, "
         "i.concept_code AS ic FROM r1_subjects s "
         "JOIN base_xrefs m ON m.vocabulary_id = s.v AND m.concept_code = s.c "
-        "AND m.key_type = 'OMOP_STANDARD' "
+        "AND m.key_type IN ('OMOP_STANDARD', 'OMOP_MAPS_TO') "
         "JOIN base_xrefs own ON own.vocabulary_id = s.v AND own.concept_code = s.c "
-        "AND own.key_type = 'OMOP_CONCEPT_ID' AND own.key_value <> m.key_value "
-        "JOIN base_xrefs t ON t.key_type = 'OMOP_CONCEPT_ID' AND t.key_value = m.key_value "
+        f"AND own.key_type = 'OMOP_CONCEPT_ID' AND {identity_xref_sql('own')} "
+        "AND own.key_value <> m.key_value "
+        f"JOIN base_xrefs t ON t.key_type = 'OMOP_CONCEPT_ID' AND {identity_xref_sql('t')} "
+        "AND t.key_value = m.key_value "
         "JOIN family_ingredients i ON i.vocabulary_id = t.vocabulary_id "
         "AND i.concept_code = t.concept_code"
     )
@@ -398,8 +401,8 @@ def rule_umls_hub(context: LinkContext, *, release: str) -> RuleResult:
         "'UMLS:' || x.concept_code || ' lists ' || x.key_type || ':' || x.key_value AS subject, "
         "CASE WHEN b.concept_code IS NULL THEN 'code_not_in_dictionary' ELSE 'linked' END "
         "AS outcome FROM base_xrefs x LEFT JOIN base_concepts b ON b.vocabulary_id = x.key_type "
-        "AND b.concept_code = x.key_value WHERE x.vocabulary_id = ? "
-        "AND list_contains(?::VARCHAR[], x.key_type)",
+        f"AND b.concept_code = x.key_value WHERE x.vocabulary_id = ? "
+        f"AND list_contains(?::VARCHAR[], x.key_type) AND {identity_xref_sql('x')}",
         [umls, others],
     )
     context.con.execute(

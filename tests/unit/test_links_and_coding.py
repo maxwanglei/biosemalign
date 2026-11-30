@@ -818,3 +818,81 @@ def test_omop_import_declares_the_rxnorm_family(tmp_path: Path) -> None:
     assert both.relationship_families == [["RxNorm", "RxNorm Extension"]]
     import_omop(athena, tmp_path / "one", vocabularies=["RxNorm"])
     assert load_declaration(tmp_path / "one" / "vocabularies.yaml").relationship_families == []
+
+
+def test_x4_ignores_umls_cui_member_and_r1_reads_omop_maps_to_without_athena(
+    tmp_path: Path,
+) -> None:
+    import csv
+
+    base = write_dictionary(tmp_path / "dictionary")
+    with (base / "xrefs.csv").open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+
+    typed_rows: list[dict[str, str]] = []
+    for row in rows:
+        mt = "exact_1to1"
+        key_type = row["key_type"]
+        if key_type == "OMOP_CONCEPT_ID":
+            mt = "self_id"
+        elif key_type == "OMOP_STANDARD":
+            key_type = "OMOP_MAPS_TO"
+            mt = "omop_maps_to"
+        elif row["vocabulary_id"] == "UMLS" and row["concept_code"] == "CUI0001":
+            mt = "umls_cui_member" if row["key_type"] == "MeSH" else "exact_1to1"
+        typed_rows.append({**row, "key_type": key_type, "mapping_type": mt})
+    write_csv(base / "xrefs.csv", typed_rows)
+
+    report = derive_links(base, tmp_path / "links")
+    r1 = _rule(report, "R1")
+    assert r1.linked == 1
+    edges = {
+        (row[0], row[1], row[2], row[3], row[4]) for row in _emitted(tmp_path / "links", "internal")
+    }
+    assert ("RxNorm", "20", "has_ingredient", "RxNorm", "10") in edges
+
+    keys = {row[:4] for row in _emitted(tmp_path / "links", "external_id")}
+    assert ("RxNorm", "10", "UMLS", "CUI0001") in keys
+    assert ("MeSH", "D000001", "UMLS", "CUI0001") not in keys
+
+
+def test_crosswalk_ignores_classification_code_xrefs(tmp_path: Path) -> None:
+    import csv
+
+    base = write_dictionary(tmp_path / "dictionary")
+    with (base / "xrefs.csv").open(encoding="utf-8", newline="") as handle:
+        rows = [{**row, "mapping_type": ""} for row in csv.DictReader(handle)]
+    rows.append(
+        {
+            "vocabulary_id": "ATC",
+            "concept_code": "Z99ZZ01",
+            "key_type": "RxNorm",
+            "key_value": "10",
+            "assertion_source": "Athena",
+            "mapping_type": "classification_code",
+        }
+    )
+    write_csv(base / "xrefs.csv", rows)
+
+    bundle = tmp_path / "bundle"
+    build_lexicon(
+        base,
+        bundle,
+        declaration=load_declaration(base / "vocabularies.yaml"),
+        trigram_index=False,
+    )
+    audit_bundle(bundle, tmp_path / "audit", write_crosswalk=True)
+    atc_rows = duckdb.sql(
+        f"SELECT link, linked_concepts, ingredient_codes FROM '{tmp_path / 'audit' / 'code_to_ingredient.parquet'}' "
+        "WHERE vocabulary_id = 'ATC' AND concept_code = 'Z99ZZ01'"
+    ).fetchall()
+    assert atc_rows == [("none", [], [])]
+
+    terms = tmp_path / "terms.csv"
+    write_csv(terms, [{"drugname": "alphamab"}])
+    code_terms(bundle, terms, tmp_path / "coded", text_column="drugname")
+    coded_atc = duckdb.sql(
+        f"SELECT target_link, linked_concepts, target_ingredients FROM '{tmp_path / 'coded' / 'codes.parquet'}' "
+        "WHERE vocabulary_id = 'ATC' AND concept_code = 'Z99ZZ01'"
+    ).fetchall()
+    assert coded_atc == [("none", [], [])]

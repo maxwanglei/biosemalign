@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — Lexicon contract 1.1 and typed xrefs
+
+Core schema `0.4.0`. Bundles under lexicon contract `1.0` continue to load unchanged.
+
+### Added
+
+- Lexicon contract `1.1` (`biosemalign.knowledge.lexicon.contract`): optional `concepts.{domain, standard_concept}`, `synonyms.language`, `relationships.qualifier`, and `xrefs.{mapping_type, cardinality}` columns, validated against `MAPPING_TYPES` and `CARDINALITIES`.
+- Explicit identity xref semantics (`IDENTITY_MAPPING_TYPES`, `is_identity_mapping_type`, `identity_xref_sql`): untyped/blank `mapping_type` (including `lexicon link` overlays) remains an identity claim, while non-identity rows (`classification_code`, `umls_cui_member`, `related_registry`, `omop_maps_to`, `self_standard`) never merge concepts or join in `LexiconStore.keys` and `build_crosswalk`.
+- Build-time `key_type_aliases` (rewriting vocabulary self-ID aliases such as `UMLS_CUI` -> `UMLS` in the bundle `xrefs` table) and `identity_key_types` (cross-vocabulary `self_id` keys such as `FDA_APPLICATION_PRODUCT`), pinned on `LexiconManifest` and exposed through `LexiconManifest.default_equivalence_keys()`.
+
+### Changed
+
+- Replaced hand-rolled default equivalence-key lists in `StandardLinker`, `audit_bundle`, and `code_terms` with `LexiconManifest.default_equivalence_keys()`.
+- Bumped `LEXICON_PROVIDER_VERSION` to `"0.2.0"` so persistent `--memo` stores do not replay stale pre-1.1 concordance passes.
+- Updated `biosemalign lexicon link` (`links/__init__.py`, `rules.py`): carry `mapping_type` into `base_xrefs`, restrict X4 (`rule_umls_hub`) to identity xrefs so `umls_cui_member` rows are skipped, let R1 (`rule_precise_ingredients`) read `OMOP_MAPS_TO` alongside `OMOP_STANDARD` without Athena, and ignore non-identity base xrefs when deduplicating overlays.
+
 ## Unreleased — WP7: extension kit and documents
 
 Core schema `0.4.0`. Artifacts serialized under `0.2.0` and `0.3.0` still verify unchanged.
