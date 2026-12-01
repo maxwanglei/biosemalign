@@ -21,6 +21,7 @@ from tests.lexicon_support import (
     lexicon_pipeline,
 )
 from tests.links_support import (
+    append_rows,
     write_athena,
     write_csv,
     write_dictionary,
@@ -256,6 +257,44 @@ def test_rules_without_their_sources_are_reported_as_skipped(tmp_path: Path) -> 
     assert r1.linked == 1 and r1.dropped == {"no_ingredient_found": 2}
     with pytest.raises(LexiconError, match="already holds links"):
         derive_links(base, tmp_path / "links")
+
+
+def test_brand_rule_reads_the_dictionarys_own_brand_edges_without_athena(tmp_path: Path) -> None:
+    base = write_dictionary(tmp_path / "dictionary")
+    append_rows(
+        base / "relationships.csv",
+        [
+            ("RxNorm", "40", "brand_name_of", "RxNorm", "50"),
+            ("RxNorm", "40", "brand_name_of", "RxNorm", "51"),
+            ("RxNorm", "41", "brand_name_of", "RxNorm", "52"),
+            ("RxNorm", "41", "brand_name_of", "RxNorm", "53"),
+            ("RxNorm", "42", "brand_name_of", "RxNorm", "54"),
+            ("RxNorm", "43", "brand_name_of", "RxNorm", "55"),
+            # The brand's stated ingredient disagrees with its one product.
+            ("RxNorm", "43", "brand_name_of", "RxNorm", "12"),
+            ("RxNorm Extension", "OMOP900", "brand_name_of", "RxNorm Extension", "OMOP901"),
+            ("RxNorm Extension", "OMOP903", "brand_name_of", "RxNorm Extension", "OMOP904"),
+        ],
+    )
+    report = derive_links(base, tmp_path / "links", product_evidence=base / "product_evidence.csv")
+    r3 = _rule(report, "R3")
+    assert r3.skipped is None
+    assert (r3.considered, r3.linked) == (7, 4)
+    assert r3.dropped == {
+        "products_disagree": 1,
+        "tradename_disagrees": 1,
+        "no_products_with_ingredients": 1,
+    }
+    edges = {
+        (row[0], row[1], row[3], row[4]): row[5] for row in _emitted(tmp_path / "links", "internal")
+    }
+    assert edges[("RxNorm", "40", "RxNorm", "10")].startswith("dictionary brand products (2 agree)")
+    assert {("RxNorm", "42", "RxNorm", "10"), ("RxNorm", "42", "RxNorm", "12")} <= set(edges)
+    assert ("RxNorm Extension", "OMOP900", "RxNorm", "10") in edges
+    assert not any(key[1] in {"41", "43", "44"} for key in edges)
+    # With the brand linked, a product listing named for it links to the brand.
+    listings = {row[:4] for row in _emitted(tmp_path / "links", "external_derived")}
+    assert ("Drugs@FDA", "000001-001", "RxNorm", "40") in listings
 
 
 def test_athena_from_another_release_is_refused_unless_allowed(tmp_path: Path) -> None:
@@ -620,11 +659,36 @@ def test_coding_keeps_every_code_of_every_term(linked: dict[str, Any], tmp_path:
     # A code with no link is kept, annotated as reaching nothing.
     assert codes[("mixbrand", "Drugs@FDA", "000003-001")]["target_link"] == "none"
     assert codes[("alphamab", "MeSH", "D000001")]["target_ingredients"] == ["RxNorm:10"]
-    assert [u["normalized"] for u in read("uncoded.parquet")] == ["nothing like a drug"]
+    assert [(p["normalized"], p["result"]) for p in read("pass_on.parquet")] == [
+        ("mixbrand", "unlinked"),
+        ("nothing like a drug", "uncoded"),
+    ]
+    assert terms_out["alphabrand"]["result"] == "resolved"
 
     manifest_json = json.loads((out / "coding_manifest.json").read_text())
     assert manifest_json["counts"]["coded_terms"] == 3
     assert "| Coded (≥1 exact code) | 3 (75.0%)" in (out / "coding_report.md").read_text()
+
+
+def test_agreement_outside_the_target_terminology_does_not_resolve(
+    linked: dict[str, Any], tmp_path: Path
+) -> None:
+    path, _ = linked["bundle"]
+    terms = tmp_path / "terms.csv"
+    write_csv(terms, [{"drugname": name} for name in ["deltaxin", "Deltabrand", "Extbrand"]])
+    out = tmp_path / "coded"
+    code_terms(path, terms, out, text_column="drugname")
+    relation = duckdb.sql(f"SELECT * FROM '{out / 'terms.parquet'}'")
+    records = [dict(zip(relation.columns, row, strict=True)) for row in relation.fetchall()]
+    rows = {record["normalized"]: record for record in records}
+    # Both reach an ingredient that only RxNorm Extension has: recorded, not resolved.
+    assert rows["deltaxin"]["result"] == rows["deltabrand"]["result"] == "unlinked"
+    assert rows["deltaxin"]["target_ingredients"] == ["RxNorm Extension:OMOP902"]
+    # An RxNorm Extension brand whose ingredient is an RxNorm ingredient resolves.
+    assert (rows["extbrand"]["result"], rows["extbrand"]["target_ingredients"]) == (
+        "resolved",
+        ["RxNorm:10"],
+    )
 
 
 def test_coding_matches_the_step1_tier_exactly(
@@ -767,6 +831,7 @@ def test_cli_links_builds_codes_and_audits(linked: dict[str, Any], tmp_path: Pat
     )
     assert result.exit_code == 0, result.output
     assert "coded 1/2 distinct terms" in result.output
+    assert "resolved 1, ambiguous 0, unlinked 0, uncoded 1" in result.output
     failed = runner.invoke(
         app,
         [
@@ -950,7 +1015,7 @@ def test_products_and_code_terms_read_quoted_csv_past_sniffer_sample_size(
         bundle_path, terms, tmp_path / "coded", text_column="drugname", id_columns=["id"]
     )
     assert coding_report.rows == 21_001
-    uncoded = duckdb.sql(
-        f"SELECT normalized FROM '{tmp_path / 'coded' / 'uncoded.parquet'}'"
+    passed_on = duckdb.sql(
+        f"SELECT normalized, result FROM '{tmp_path / 'coded' / 'pass_on.parquet'}'"
     ).fetchall()
-    assert uncoded == [("aspirin, 81 mg",)]
+    assert passed_on == [("aspirin, 81 mg", "uncoded")]

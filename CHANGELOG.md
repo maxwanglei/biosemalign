@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — Step 1 results and pass-on list
+
+### Added
+
+- Per-term `result` (`resolved`, `ambiguous`, `unlinked`, `uncoded`) and `result_pass` on `terms.parquet`, and `pass_on.parquet` listing every term that is not resolved (`biosemalign.workflows.coding.bulk`).
+- `CodingReport.by_result` and `CodingReport.resolved_by_pass`, also written to `coding_manifest.json` and `coding_report.md`.
+- `count_column` on `code_terms` and `--count-column` on `biosemalign code`, so a run fed from a previous run's `pass_on.parquet` keeps each string's record count.
+- Brand rule R3 (`biosemalign.domains.drug.tools.links`) reads the dictionary's own `brand_name_of` relationships when Athena is not supplied.
+
+### Changed
+
+- `CODER_VERSION` is `"0.3.0"`. `pass_on.parquet` replaces `uncoded.parquet`.
+- Cleaning passes of bulk coding run on `unlinked` and `uncoded` terms, not only on terms with no code; `ambiguous` and `resolved` terms are left alone. A term keeps the codes of every pass, each labelled with its `coding_pass`.
+- A term whose single code links to two different target sets is `ambiguous`.
+
 ## Unreleased — Target agreement on cross-vocabulary collisions
 
 Core schema `0.5.0`. Artifacts serialized under `0.2.0`, `0.3.0`, and `0.4.0` verify unchanged via content-hash migration rules (`_FIELDS_ADDED_IN_0_5_0`).

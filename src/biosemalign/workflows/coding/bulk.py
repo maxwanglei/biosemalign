@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -36,7 +36,7 @@ from biosemalign.util import normalize_text
 
 __all__ = ["CODER_VERSION", "CodingReport", "code_terms", "term_key"]
 
-CODER_VERSION = "0.2.0"
+CODER_VERSION = "0.3.0"
 MANIFEST = "coding_manifest.json"
 _BATCH_ROWS = 50_000
 
@@ -66,8 +66,19 @@ class CodingReport:
     rows_reaching_target: int = 0
     by_vocabulary: dict[str, dict[str, int]] = field(default_factory=dict)
     by_pass: dict[str, dict[str, int]] = field(default_factory=dict)
+    by_result: dict[str, dict[str, int]] = field(default_factory=dict)
+    resolved_by_pass: dict[str, dict[str, int]] = field(default_factory=dict)
     target: str = ""
     granularity: str | None = None
+
+
+#: Each term's result and how the report names it, in report order.
+_RESULTS = (
+    ("resolved", "Resolved (codes agree on one target)"),
+    ("ambiguous", "Ambiguous (codes disagree)"),
+    ("unlinked", "Unlinked (codes, none reaches the target)"),
+    ("uncoded", "Uncoded (no code)"),
+)
 
 
 def code_terms(
@@ -77,6 +88,7 @@ def code_terms(
     *,
     text_column: str,
     id_columns: Sequence[str] = (),
+    count_column: str | None = None,
     vocabularies: Sequence[str] | None = None,
     target: str | None = None,
     granularity: str | None = None,
@@ -86,7 +98,12 @@ def code_terms(
     profile: TaskProfile | None = None,
     cleaners: Sequence[Cleaner] | None = None,
 ) -> CodingReport:
-    """Code every term of ``source`` against the bundle and write the outputs."""
+    """Code every term of ``source`` against the bundle and write the outputs.
+
+    ``count_column`` names a column holding how many records each input row
+    stands for, such as ``occurrences`` in a previous run's ``pass_on.parquet``.
+    Without it, every row is one record.
+    """
     duckdb = require_duckdb()
     import pyarrow as pa
 
@@ -158,34 +175,36 @@ def code_terms(
     # Row numbers follow the input file, so insertion order is kept here.
     con = duckdb.connect(str(work), config={**bulk_config(), "preserve_insertion_order": True})
     try:
-        _load_input(con, input_path, text_column, id_columns)
+        _load_input(con, input_path, text_column, id_columns, count_column)
         _normalize(con, pa)
         con.execute(f"ATTACH '{_sql(index)}' AS lex (READ_ONLY)")
+        links = {
+            "schema": "lex",
+            "target": target_id,
+            "family": manifest.family(target_id),
+            "equivalence_keys": keys,
+            "ingredient_classes": ingredient_classes,
+            "predicate": predicate,
+        }
         _code(con, selected, manifest.vocabularies, exact_pass_name=exact_pass_name)
-        for pass_name, pass_cleaners in cleaning_passes:
+        _settle(con, links)
+        for pass_order, (pass_name, pass_cleaners) in enumerate(cleaning_passes, start=1):
             _code_cleaned(
                 con,
                 pa,
                 selected,
                 pass_name=pass_name,
+                pass_order=pass_order,
                 cleaners=pass_cleaners,
                 target=target_id,
                 granularity=resolved_granularity,
                 provenance=provenance_template,
             )
-        build_crosswalk(
-            con,
-            concepts="(SELECT DISTINCT vocabulary_id, concept_code FROM matched)",
-            output="crosswalk",
-            schema="lex",
-            target=target_id,
-            family=manifest.family(target_id),
-            equivalence_keys=keys,
-            ingredient_classes=ingredient_classes,
-            predicate=predicate,
-        )
+            _settle(con, links)
         _assemble(con, id_columns)
-        for table in ("occurrences_out", "terms_out", "codes_out", "uncoded_out"):
+        # An older coder wrote its worklist here; it would now be a stale answer.
+        (output / "uncoded.parquet").unlink(missing_ok=True)
+        for table in ("occurrences_out", "terms_out", "codes_out", "pass_on_out"):
             name = table.removesuffix("_out")
             path = output / f"{name}.parquet"
             path.unlink(missing_ok=True)
@@ -203,6 +222,7 @@ def code_terms(
     options: dict[str, Any] = {
         "text_column": text_column,
         "id_columns": list(id_columns),
+        "count_column": count_column,
         "vocabularies": selected,
         "target": target_id,
         "granularity": resolved_granularity,
@@ -237,6 +257,8 @@ def code_terms(
         },
         "by_vocabulary": report.by_vocabulary,
         "by_pass": report.by_pass,
+        "by_result": report.by_result,
+        "resolved_by_pass": report.resolved_by_pass,
     }
     (output / MANIFEST).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return report
@@ -357,7 +379,13 @@ def _bulk_sau(
 # -- steps -------------------------------------------------------------------
 
 
-def _load_input(con: Any, path: Path, text_column: str, id_columns: Sequence[str]) -> None:
+def _load_input(
+    con: Any,
+    path: Path,
+    text_column: str,
+    id_columns: Sequence[str],
+    count_column: str | None,
+) -> None:
     suffix = path.suffix.lower()
     if suffix == ".parquet":
         relation = con.read_parquet(str(path))
@@ -382,15 +410,26 @@ def _load_input(con: Any, path: Path, text_column: str, id_columns: Sequence[str
     # A table's row ids follow insertion order, which follows the file.
     relation.create("input_raw")
     columns = {row[0] for row in con.execute("DESCRIBE input_raw").fetchall()}
-    missing = [c for c in (text_column, *id_columns) if c not in columns]
+    wanted = (text_column, *id_columns, *([count_column] if count_column else []))
+    missing = [c for c in wanted if c not in columns]
     if missing:
         raise LexiconError(f"input {path.name} lacks columns {missing}; it has {sorted(columns)}")
     ids = "".join(f', CAST("{c}" AS VARCHAR) AS "{c}"' for c in id_columns)
+    weight = f'TRY_CAST("{count_column}" AS BIGINT)' if count_column else "1"
     con.execute(
         f'CREATE TABLE occurrences AS SELECT rowid + 1 AS row_number{ids}, CAST("{text_column}" '
-        "AS VARCHAR) AS text FROM input_raw ORDER BY rowid"
+        f"AS VARCHAR) AS text, {weight} AS weight FROM input_raw ORDER BY rowid"
     )
     con.execute("DROP TABLE input_raw")
+    if count_column:
+        row = con.execute(
+            "SELECT count(*) FROM occurrences WHERE weight IS NULL OR weight < 1"
+        ).fetchone()
+        if row and row[0]:
+            raise LexiconError(
+                f"count column {count_column!r} must hold whole numbers of 1 or more; "
+                f"{row[0]} row(s) in {path.name} do not"
+            )
 
 
 def _normalize(con: Any, pa: Any) -> None:
@@ -424,7 +463,7 @@ def _normalize(con: Any, pa: Any) -> None:
         "CREATE TABLE terms AS SELECT t.term_key, t.normalized, "
         "first(t.text ORDER BY o.n DESC, t.text) AS sample_text, "
         "sum(o.n)::BIGINT AS occurrences "
-        "FROM text_terms t JOIN (SELECT text, count(*) AS n FROM occurrences GROUP BY text) o "
+        "FROM text_terms t JOIN (SELECT text, sum(weight) AS n FROM occurrences GROUP BY text) o "
         "USING (text) WHERE t.term_key IS NOT NULL GROUP BY t.term_key, t.normalized"
     )
 
@@ -449,7 +488,8 @@ def _code(
         "bool_or(s.synonym_type = 'preferred') AS matched_preferred_name, "
         "CAST(? AS VARCHAR) AS coding_pass, "
         "[]::VARCHAR[] AS cleaned_by, "
-        "CAST(NULL AS VARCHAR) AS cleaned_query "
+        "CAST(NULL AS VARCHAR) AS cleaned_query, "
+        "CAST(0 AS INTEGER) AS pass_order "
         "FROM terms t JOIN lex.synonyms s ON s.normalized = t.normalized "
         "WHERE list_contains(?::VARCHAR[], s.vocabulary_id) GROUP BY ALL",
         [exact_pass_name, vocabularies],
@@ -462,12 +502,17 @@ def _code_cleaned(
     vocabularies: list[str],
     *,
     pass_name: str,
+    pass_order: int,
     cleaners: tuple[Cleaner, ...],
     target: str,
     granularity: str | None,
     provenance: Provenance,
 ) -> None:
-    """Second coding pass over still-uncoded distinct terms through ``cleaners``."""
+    """A cleaning pass over the terms still ``unlinked`` or ``uncoded``, through ``cleaners``.
+
+    ``resolved`` and ``ambiguous`` terms are left alone: cleaning the text cannot
+    settle a disagreement among codes the term already has.
+    """
     if not cleaners:
         return
     con.execute(
@@ -477,8 +522,8 @@ def _code_cleaned(
     reader = (
         con.cursor()
         .execute(
-            "SELECT term_key, normalized, sample_text FROM terms "
-            "WHERE term_key NOT IN (SELECT DISTINCT term_key FROM matched)"
+            "SELECT t.term_key, t.normalized, t.sample_text FROM terms t "
+            "JOIN term_results r USING (term_key) WHERE r.result IN ('unlinked', 'uncoded')"
         )
         .to_arrow_reader(_BATCH_ROWS)
     )
@@ -536,13 +581,69 @@ def _code_cleaned(
         "bool_or(s.synonym_type = 'preferred') AS matched_preferred_name, "
         "CAST(? AS VARCHAR) AS coding_pass, "
         "any_value(q.cleaned_by) AS cleaned_by, "
-        "any_value(q.cleaned_query) AS cleaned_query "
+        "any_value(q.cleaned_query) AS cleaned_query, "
+        "CAST(? AS INTEGER) AS pass_order "
         "FROM cleaned_queries q JOIN lex.synonyms s ON s.normalized = q.cleaned_query "
         "WHERE list_contains(?::VARCHAR[], s.vocabulary_id) "
+        "AND NOT EXISTS (SELECT 1 FROM matched m WHERE m.term_key = q.term_key "
+        "AND m.vocabulary_id = s.vocabulary_id AND m.concept_code = s.concept_code) "
         "GROUP BY q.term_key, s.vocabulary_id, s.concept_code",
-        [pass_name, vocabularies],
+        [pass_name, pass_order, vocabularies],
     )
     con.execute("DROP TABLE cleaned_queries")
+
+
+def _settle(con: Any, links: Mapping[str, Any]) -> None:
+    """Annotate every matched code with what it reaches, then give each term its result.
+
+    A term's voting codes are those that reach the target level. The term is
+    ``uncoded`` without codes and ``unlinked`` without voting codes. It is
+    ``ambiguous`` when its voting codes propose more than one answer, or one
+    code proposes several. It is ``resolved`` when the one answer lies in the
+    target terminology, and ``unlinked`` when it lies only elsewhere in its family.
+    """
+    started = con.execute(
+        "SELECT count(*) FROM duckdb_tables() WHERE database_name = current_database() "
+        "AND table_name = 'crosswalk'"
+    ).fetchone()[0]
+    if not started:
+        build_crosswalk(
+            con,
+            concepts="(SELECT DISTINCT vocabulary_id, concept_code FROM matched)",
+            output="crosswalk",
+            **links,
+        )
+    else:
+        # Only the codes a cleaning pass added; the rest are annotated already.
+        build_crosswalk(
+            con,
+            concepts="(SELECT DISTINCT m.vocabulary_id, m.concept_code FROM matched m "
+            "ANTI JOIN crosswalk x ON x.vocabulary_id = m.vocabulary_id "
+            "AND x.concept_code = m.concept_code)",
+            output="crosswalk_added",
+            **links,
+        )
+        con.execute("INSERT INTO crosswalk SELECT * FROM crosswalk_added")
+        con.execute("DROP TABLE crosswalk_added")
+    con.execute(
+        "CREATE OR REPLACE TABLE term_results AS WITH votes AS ("
+        "SELECT m.term_key, m.coding_pass, m.pass_order, "
+        "array_to_string(x.ingredient_codes, '|') AS answer, x.ingredient_sets, "
+        "x.all_in_target FROM matched m JOIN crosswalk x USING (vocabulary_id, concept_code) "
+        "WHERE len(x.ingredient_codes) > 0), "
+        "tally AS (SELECT term_key, count(DISTINCT answer) AS answers, "
+        "max(ingredient_sets) AS most_sets, bool_and(all_in_target) AS in_target, "
+        "arg_max(coding_pass, pass_order) AS last_pass FROM votes GROUP BY term_key), "
+        "settled AS (SELECT t.term_key, CASE "
+        "WHEN NOT EXISTS (SELECT 1 FROM matched m WHERE m.term_key = t.term_key) "
+        "THEN 'uncoded' "
+        "WHEN v.term_key IS NULL THEN 'unlinked' "
+        "WHEN v.answers > 1 OR v.most_sets > 1 THEN 'ambiguous' "
+        "WHEN v.in_target THEN 'resolved' ELSE 'unlinked' END AS result, v.last_pass "
+        "FROM terms t LEFT JOIN tally v USING (term_key)) "
+        "SELECT term_key, result, CASE WHEN result IN ('resolved', 'ambiguous') "
+        "THEN last_pass END AS result_pass FROM settled"
+    )
 
 
 def _assemble(con: Any, id_columns: Sequence[str]) -> None:
@@ -563,24 +664,25 @@ def _assemble(con: Any, id_columns: Sequence[str]) -> None:
         "ORDER BY m.term_key, m.vocabulary_id, m.concept_code"
     )
     con.execute(
-        "CREATE TABLE terms_out AS WITH per_code AS (SELECT term_key, vocabulary_id, "
-        "concept_code, target_ingredients, array_to_string(target_ingredients, '|') AS "
-        "signature, coding_pass, cleaned_by, cleaned_query FROM codes_out), agg AS ("
-        "SELECT term_key, count(*)::INTEGER AS codes, "
+        "CREATE TABLE terms_out AS WITH per_code AS (SELECT c.term_key, c.vocabulary_id, "
+        "c.concept_code, c.target_ingredients, array_to_string(c.target_ingredients, '|') AS "
+        "signature, c.coding_pass, c.cleaned_by, c.cleaned_query, m.pass_order "
+        "FROM codes_out c JOIN matched m USING (term_key, vocabulary_id, concept_code)), "
+        "agg AS (SELECT term_key, count(*)::INTEGER AS codes, "
         "list(DISTINCT vocabulary_id ORDER BY vocabulary_id) AS vocabularies, "
         "count(DISTINCT signature) FILTER (WHERE signature <> '')::INTEGER AS ingredient_sets, "
-        "any_value(coding_pass) AS coding_pass, "
-        "any_value(cleaned_by) AS cleaned_by, "
-        "any_value(cleaned_query) AS cleaned_query "
+        "arg_min(coding_pass, pass_order) AS coding_pass, "
+        "arg_max(cleaned_by, pass_order) AS cleaned_by, "
+        "arg_max(cleaned_query, pass_order) AS cleaned_query "
         "FROM per_code GROUP BY term_key), ing AS (SELECT term_key, list(DISTINCT i "
         "ORDER BY i) AS target_ingredients FROM (SELECT term_key, unnest(target_ingredients) "
         "AS i FROM per_code) GROUP BY term_key) "
         "SELECT t.term_key, t.normalized, t.occurrences, COALESCE(a.codes, 0) AS codes, "
         "COALESCE(a.vocabularies, []::VARCHAR[]) AS vocabularies, "
         "COALESCE(i.target_ingredients, []::VARCHAR[]) AS target_ingredients, "
-        "COALESCE(a.ingredient_sets, 0) AS ingredient_sets, "
+        "COALESCE(a.ingredient_sets, 0) AS ingredient_sets, r.result, r.result_pass, "
         "a.coding_pass, COALESCE(a.cleaned_by, []::VARCHAR[]) AS cleaned_by, "
-        "a.cleaned_query FROM terms t "
+        "a.cleaned_query FROM terms t JOIN term_results r USING (term_key) "
         "LEFT JOIN agg a USING (term_key) LEFT JOIN ing i USING (term_key) "
         "ORDER BY t.occurrences DESC, t.normalized"
     )
@@ -589,8 +691,9 @@ def _assemble(con: Any, id_columns: Sequence[str]) -> None:
         "FROM occurrences o LEFT JOIN text_terms x ON x.text = o.text ORDER BY o.row_number"
     )
     con.execute(
-        "CREATE TABLE uncoded_out AS SELECT term_key, normalized, occurrences FROM terms_out "
-        "WHERE codes = 0 ORDER BY occurrences DESC, normalized"
+        "CREATE TABLE pass_on_out AS SELECT t.term_key, t.normalized, t.sample_text, "
+        "t.occurrences, r.result FROM terms t JOIN term_results r USING (term_key) "
+        "WHERE r.result <> 'resolved' ORDER BY t.occurrences DESC, t.normalized"
     )
 
 
@@ -599,8 +702,11 @@ def _count(con: Any, report: CodingReport, *, exact_pass_name: str) -> None:
         row = con.execute(sql, params or []).fetchone()
         return int(row[0] or 0) if row else 0
 
-    report.rows = one("SELECT count(*) FROM occurrences_out")
-    report.blank_rows = one("SELECT count(*) FROM occurrences_out WHERE term_key IS NULL")
+    report.rows = one("SELECT sum(weight) FROM occurrences")
+    report.blank_rows = one(
+        "SELECT sum(o.weight) FROM occurrences o LEFT JOIN text_terms x ON x.text = o.text "
+        "WHERE x.term_key IS NULL"
+    )
     report.terms = one("SELECT count(*) FROM terms_out")
     report.coded_terms = one("SELECT count(*) FROM terms_out WHERE codes > 0")
     report.coded_rows = one("SELECT sum(occurrences) FROM terms_out WHERE codes > 0")
@@ -632,6 +738,24 @@ def _count(con: Any, report: CodingReport, *, exact_pass_name: str) -> None:
         for pass_name, terms, rows in con.execute(
             "SELECT coding_pass, count(*), sum(occurrences) FROM terms_out "
             "WHERE coding_pass IS NOT NULL GROUP BY 1 ORDER BY 1"
+        ).fetchall()
+    }
+    counted = {
+        str(result): {"terms": int(terms), "rows": int(rows or 0)}
+        for result, terms, rows in con.execute(
+            "SELECT result, count(*), sum(occurrences) FROM terms_out GROUP BY 1"
+        ).fetchall()
+    }
+    report.by_result = {
+        result: counted.get(result, {"terms": 0, "rows": 0}) for result, _ in _RESULTS
+    }
+    report.resolved_by_pass = {
+        str(pass_name): {"terms": int(terms), "rows": int(rows or 0)}
+        for pass_name, terms, rows in con.execute(
+            "SELECT t.result_pass, count(*), sum(t.occurrences) FROM terms_out t "
+            "JOIN (SELECT coding_pass, min(pass_order) AS pass_order FROM matched GROUP BY 1) p "
+            "ON p.coding_pass = t.result_pass WHERE t.result = 'resolved' "
+            "GROUP BY t.result_pass, p.pass_order ORDER BY p.pass_order"
         ).fetchall()
     }
 
@@ -681,13 +805,20 @@ def _markdown(report: CodingReport, options: dict[str, Any]) -> str:
                 f"({_percent(report.coded_rows, rows_with_text)}) |",
             ]
         )
+    passed_on = {
+        "terms": sum(c["terms"] for r, c in report.by_result.items() if r != "resolved"),
+        "rows": sum(c["rows"] for r, c in report.by_result.items() if r != "resolved"),
+    }
+    rows_by_result = [
+        (label, report.by_result.get(result, {"terms": 0, "rows": 0})) for result, label in _RESULTS
+    ]
+    rows_by_result.append(("Passed on (`pass_on.parquet`)", passed_on))
+    lines.extend(
+        f"| {label} | {counts['terms']:,} ({_percent(counts['terms'], report.terms)}) | "
+        f"{counts['rows']:,} ({_percent(counts['rows'], rows_with_text)}) |"
+        for label, counts in rows_by_result
+    )
     lines += [
-        f"| A code reaches a {options['target']} ingredient | "
-        f"{report.terms_reaching_target:,} ({_percent(report.terms_reaching_target, report.terms)})"
-        f" | {report.rows_reaching_target:,} "
-        f"({_percent(report.rows_reaching_target, rows_with_text)}) |",
-        f"| Uncoded (next step's worklist) | {report.terms - report.coded_terms:,} | "
-        f"{rows_with_text - report.coded_rows:,} |",
         "",
         f"{report.codes:,} (term, code) rows in `codes.parquet`.",
         "",
@@ -700,11 +831,16 @@ def _markdown(report: CodingReport, options: dict[str, Any]) -> str:
         f"| {vocabulary} | {counts['terms']:,} | {counts['rows']:,} |"
         for vocabulary, counts in report.by_vocabulary.items()
     )
+    lines += ["", "## Resolved by pass", "", "| Pass | Terms | Rows |", "|---|---|---|"]
+    lines.extend(
+        f"| {pass_name} | {counts['terms']:,} | {counts['rows']:,} |"
+        for pass_name, counts in report.resolved_by_pass.items()
+    )
     lines += [
         "",
-        "A term usually has codes in several vocabularies, so these rows overlap. "
-        "Reaching an ingredient is an annotation, not a decision: resolution checks that "
-        "the codes agree.",
+        "A term usually has codes in several vocabularies, so the vocabulary rows overlap. "
+        "A term is resolved when the codes that reach the target agree on one answer. "
+        "Every other term is listed in `pass_on.parquet` with its result.",
         "",
     ]
     return "\n".join(lines)

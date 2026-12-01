@@ -1049,10 +1049,10 @@ def test_s10_coding_per_sau_and_bulk_agree_with_cleaning_pass(
 
         assert pass_info["toybrand xl 50 mg"] == ("exact", [])
         assert pass_info["toybrand xl 50mg"] == ("cleaned", ["drug.extract_strength"])
-        uncoded_rows = duckdb.sql(
-            f"SELECT normalized FROM '{out_dir / 'uncoded.parquet'}'"
+        passed_on = duckdb.sql(
+            f"SELECT normalized, result FROM '{out_dir / 'pass_on.parquet'}'"
         ).fetchall()
-        assert [row[0] for row in uncoded_rows] == ["zzzqqq"]
+        assert passed_on == [("zzzqqq", "uncoded")]
 
 
 def test_s9_phenotyping_toy_fever_propose_review_export_and_tamper(

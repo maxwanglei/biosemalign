@@ -101,8 +101,9 @@ def derive_links(
     """Derive link overlays for the dictionary in ``base`` from the given sources.
 
     Every source is optional; rules whose source is absent are reported as
-    skipped. R1 (through the dictionary's own OMOP ``Maps to`` keys), R2, and
-    X4 need nothing beyond the dictionary.
+    skipped. R1 (through the dictionary's own OMOP ``Maps to`` keys), R2, R3
+    (through the dictionary's own ``brand_name_of`` relationships), and X4 need
+    nothing beyond the dictionary.
     """
     duckdb = require_duckdb()
     base_dir = Path(base)
@@ -145,13 +146,7 @@ def derive_links(
             )
         rule_precise_ingredients(context, athena=athena is not None)
         rule_multiple_ingredients(context, athena=athena is not None)
-        if athena is not None:
-            rule_brand_names(context)
-        else:
-            context.skip(
-                RuleResult("R3", "Brand name (BN) → its products' ingredients", "internal"),
-                "needs Athena (brand-to-product relationships)",
-            )
+        rule_brand_names(context, athena=athena is not None)
 
         if unii is not None:
             unii_path = Path(unii)

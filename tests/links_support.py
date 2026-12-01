@@ -185,6 +185,12 @@ def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
         writer.writerows(rows)
 
 
+def append_rows(path: Path, rows: list[tuple[str, ...]]) -> None:
+    """Append rows to one of the dictionary's CSV tables, in its column order."""
+    with path.open("a", newline="", encoding="utf-8") as handle:
+        csv.writer(handle).writerows(rows)
+
+
 def write_dictionary(directory: Path) -> Path:
     """The dictionary's contract tables, plus its declaration and product list."""
     directory.mkdir(parents=True, exist_ok=True)
