@@ -313,12 +313,21 @@ def _load_raw(
     """Load one source file as ``raw_<table>_<part>``; return its name and columns."""
     if path.suffix == ".parquet":
         relation = con.read_parquet(str(path))
+    elif path.suffix == ".tsv":
+        relation = con.read_csv(
+            str(path),
+            header=True,
+            all_varchar=True,
+            delimiter="\t",
+        )
     else:
         relation = con.read_csv(
             str(path),
             header=True,
             all_varchar=True,
-            delimiter="\t" if path.suffix == ".tsv" else ",",
+            delimiter=",",
+            quotechar='"',
+            escapechar='"',
         )
     table = f"raw_{spec.name}_{part}"
     relation.create(table)

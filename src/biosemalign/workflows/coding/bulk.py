@@ -361,12 +361,21 @@ def _load_input(con: Any, path: Path, text_column: str, id_columns: Sequence[str
     suffix = path.suffix.lower()
     if suffix == ".parquet":
         relation = con.read_parquet(str(path))
-    elif suffix in {".csv", ".tsv", ".txt"}:
+    elif suffix in {".tsv", ".txt"}:
         relation = con.read_csv(
             str(path),
             header=True,
             all_varchar=True,
-            delimiter="\t" if suffix in {".tsv", ".txt"} else ",",
+            delimiter="\t",
+        )
+    elif suffix == ".csv":
+        relation = con.read_csv(
+            str(path),
+            header=True,
+            all_varchar=True,
+            delimiter=",",
+            quotechar='"',
+            escapechar='"',
         )
     else:
         raise LexiconError(f"input {path} must be .csv, .tsv, .txt, or .parquet")

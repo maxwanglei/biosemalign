@@ -915,3 +915,42 @@ def test_family_links_parity_with_bulk_crosswalk(linked: dict[str, Any], tmp_pat
             assert sorted(f"{v}:{c}" for v, c in links) == sorted(linked_concepts)
     finally:
         store.close()
+
+
+def test_products_and_code_terms_read_quoted_csv_past_sniffer_sample_size(
+    linked: dict[str, Any], tmp_path: Path
+) -> None:
+    base = write_dictionary(tmp_path / "dictionary")
+    evidence = base / "product_evidence.csv"
+    evidence.write_text(
+        "vocabulary_id,concept_code,product_name,ingredient_text\n"
+        + ("Drugs@FDA,000004-001,OTHERBRAND,UNKNOWNIUM\n" * 21_000)
+        + 'Drugs@FDA,000001-001,"Brand, ""Alpha""",ALPHAMAB\n'
+        + "Drugs@FDA,000006-001,ALPHAMAB,ALPHAMAB\n",
+        encoding="utf-8",
+    )
+    report = derive_links(base, tmp_path / "links", product_evidence=evidence)
+    x5 = next(r for r in report.results if r.rule == "X5")
+    assert x5.considered == 21_002
+    assert x5.linked == 1
+    assert x5.examples["no_matching_brand"] == [
+        "Drugs@FDA:000001-001 'Brand, \"Alpha\"' [ALPHAMAB]"
+    ]
+    keys = {tuple(row[:4]) for row in _emitted(tmp_path / "links", "external_derived")}
+    assert ("Drugs@FDA", "000006-001", "RxNorm", "10") in keys
+
+    bundle_path, _ = linked["bundle"]
+    terms = tmp_path / "terms.csv"
+    with terms.open("w", encoding="utf-8", newline="") as handle:
+        handle.write("id,drugname\n")
+        for i in range(1, 21_001):
+            handle.write(f"{i},alphamab\n")
+        handle.write('21001,"aspirin, 81 mg"\n')
+    coding_report = code_terms(
+        bundle_path, terms, tmp_path / "coded", text_column="drugname", id_columns=["id"]
+    )
+    assert coding_report.rows == 21_001
+    uncoded = duckdb.sql(
+        f"SELECT normalized FROM '{tmp_path / 'coded' / 'uncoded.parquet'}'"
+    ).fetchall()
+    assert uncoded == [("aspirin, 81 mg",)]

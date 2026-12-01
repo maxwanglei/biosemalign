@@ -50,9 +50,17 @@ def rule_products(context: LinkContext, evidence: Path) -> RuleResult:
         overlay="external_derived",
     )
     con = context.con
-    relation = (
-        f"read_csv('{str(evidence).replace(chr(39), chr(39) * 2)}', header=true, all_varchar=true)"
-    )
+    escaped = str(evidence).replace("'", "''")
+    suffix = evidence.suffix.lower()
+    if suffix == ".parquet":
+        relation = f"read_parquet('{escaped}')"
+    elif suffix == ".tsv":
+        relation = f"read_csv('{escaped}', header=true, all_varchar=true, delim='\\t')"
+    else:
+        relation = (
+            f"read_csv('{escaped}', header=true, all_varchar=true, "
+            "delim=',', quote='\"', escape='\"')"
+        )
     columns = {str(row[0]) for row in context.rows(f"DESCRIBE SELECT * FROM {relation}")}
     required = {"vocabulary_id", "concept_code", "product_name", "ingredient_text"}
     if not required <= columns:

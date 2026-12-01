@@ -1539,3 +1539,31 @@ def test_store_family_links_resolves_direct_and_hub_keys_and_ignores_non_identit
         ) == {("RxNorm", "1101"): ("MeSH", "D-AGREE-DIRECT", "RxNorm", "1101")}
     finally:
         opened.close()
+
+
+def test_builder_reads_quoted_csv_fields_past_sniffer_sample_size(tmp_path: Path) -> None:
+    import duckdb
+
+    source = write_sources(tmp_path / "source")
+    header = (
+        "vocabulary_id_1,concept_code_1,predicate,vocabulary_id_2,"
+        "concept_code_2,assertion_source,qualifier\n"
+    )
+    filler = "RxNorm,1102,has_ingredient,RxNorm,1001,,\n" * 21_000
+    quoted = (
+        "RxNorm,1101,has_ingredient,RxNorm,1001,FDA GSRS JSON,"
+        '"TARGET->INHIBITOR, ""RECEPTOR"" DEGRADER"\n'
+    )
+    (source / "relationships.csv").write_text(header + filler + quoted, encoding="utf-8")
+
+    bundle = tmp_path / "bundle"
+    manifest = build_lexicon(source, bundle, declaration=DECLARATION, trigram_index=False)
+    assert manifest.row_counts["relationships"] == 2
+    con = duckdb.connect(str(bundle / manifest.index_file), read_only=True)
+    try:
+        assert con.execute(
+            "SELECT assertion_source FROM relationships "
+            "WHERE vocabulary_id_1 = 'RxNorm' AND concept_code_1 = '1101'"
+        ).fetchone() == ("FDA GSRS JSON",)
+    finally:
+        con.close()
