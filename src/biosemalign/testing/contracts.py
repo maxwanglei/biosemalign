@@ -261,11 +261,7 @@ def check_expander_contract(
         )
         if profile is not None:
             for step in member.path:
-                permitted = (
-                    step.predicate not in profile.knowledge.prohibited_relationships
-                    if step.direction == "lexical"
-                    else profile.knowledge.permits(step.predicate)
-                )
+                permitted = profile.knowledge.permits_step(step.predicate, step.direction)
                 assert permitted, (
                     f"expander {expander.op_id!r} emitted prohibited predicate {step.predicate!r} (G2)"
                 )

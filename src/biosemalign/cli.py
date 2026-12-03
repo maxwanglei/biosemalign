@@ -735,7 +735,12 @@ def lexicon_build(
         ),
     ],
     declaration: Annotated[
-        Path, typer.Option("--declaration", help="Vocabulary declaration (YAML or JSON).")
+        list[Path],
+        typer.Option(
+            "--declaration",
+            help="Vocabulary declaration, YAML or JSON (repeatable: declarations are merged, "
+            "e.g. one per importer).",
+        ),
     ],
     output: Annotated[Path, typer.Option("--output", "-o", help="Bundle directory to write.")],
     overwrite: Annotated[bool, typer.Option(help="Replace an existing bundle.")] = False,
@@ -746,12 +751,13 @@ def lexicon_build(
     """Validate contract tables and compile them into a pinned bundle."""
     from biosemalign.exceptions import LexiconError
     from biosemalign.knowledge.lexicon.build import build_lexicon, load_declaration
+    from biosemalign.knowledge.lexicon.contract import merge_declarations
 
     try:
         manifest = build_lexicon(
             source,
             output,
-            declaration=load_declaration(declaration),
+            declaration=merge_declarations([load_declaration(path) for path in declaration]),
             overwrite=overwrite,
             trigram_index=trigram,
         )
@@ -1006,6 +1012,94 @@ def lexicon_import_omop(
     )
 
 
+OptOption = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--opt",
+        help="Tool option as K=V (repeatable); 'true' and 'false' become booleans.",
+    ),
+]
+
+
+def _parse_options(pairs: list[str] | None) -> dict[str, Any]:
+    options: dict[str, Any] = {}
+    for pair in pairs or []:
+        key, separator, value = pair.partition("=")
+        if not separator or not key.strip():
+            typer.secho(f"tool options must be K=V, got {pair!r}", fg=typer.colors.RED, err=True)
+            raise typer.Exit(code=2)
+        text = value.strip()
+        lowered = text.casefold()
+        options[key.strip()] = True if lowered == "true" else False if lowered == "false" else text
+    return options
+
+
+def _tool(name: str) -> Any:
+    from biosemalign.knowledge.lexicon import get_lexicon_tool
+
+    try:
+        return get_lexicon_tool(name)
+    except BioSemAlignError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from exc
+
+
+def _echo_report(report: Any) -> None:
+    payload = report.to_dict() if hasattr(report, "to_dict") else dict(vars(report))
+    for key, value in payload.items():
+        if isinstance(value, dict):
+            for inner, count in value.items():
+                typer.echo(f"  {key}.{inner}: {count}")
+        elif key == "ignored_files":
+            for name in value:
+                typer.echo(f"  ignored: {name}")
+        elif isinstance(value, list):
+            typer.echo(f"  {key}: {', '.join(map(str, value)) or 'none'}")
+        else:
+            typer.echo(f"  {key}: {value}")
+
+
+@lexicon_app.command("import")
+def lexicon_import(
+    tool: Annotated[str, typer.Argument(help="Importer, e.g. 'meddra' (a domain pack's tool).")],
+    source: Annotated[Path, typer.Option("--source", help="Release folder or archive to read.")],
+    output: Annotated[Path, typer.Option("--output", "-o", help="Directory for contract tables.")],
+    opt: OptOption = None,
+) -> None:
+    """Convert a terminology release into lexicon contract tables with a pack's importer."""
+    options = _parse_options(opt)
+    importer = _tool(f"import_{tool}")
+    try:
+        report = importer(source, output, **options)
+    except (BioSemAlignError, TypeError) as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from exc
+    typer.echo(f"wrote contract tables to {output}")
+    _echo_report(report)
+    typer.echo(
+        f"next: biosemalign lexicon build --source {output} "
+        f"--declaration {output / 'vocabularies.yaml'} --output <bundle>"
+    )
+
+
+@lexicon_app.command("fetch")
+def lexicon_fetch(
+    tool: Annotated[str, typer.Argument(help="Downloader, e.g. 'meddra' (a domain pack's tool).")],
+    output: Annotated[Path, typer.Option("--output", "-o", help="Empty directory for the files.")],
+    opt: OptOption = None,
+) -> None:
+    """Download a terminology release with a pack's downloader (credentials from settings)."""
+    options = _parse_options(opt)
+    fetcher = _tool(f"fetch_{tool}")
+    try:
+        report = fetcher(output, **options)
+    except (BioSemAlignError, TypeError) as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from exc
+    typer.echo(f"wrote release files to {output}")
+    _echo_report(report)
+
+
 # -- coding ----------------------------------------------------------------
 
 
@@ -1100,25 +1194,81 @@ def phenotype_propose(
     profile: ProfileOption,
     text: Annotated[str, typer.Option("--text", "-t", help="Phenotype idea to expand into a set.")],
     output: Annotated[Path, typer.Option("--output", "-o", help="Output ConceptSetArtifact JSON.")],
+    manifest: Annotated[
+        Path | None,
+        typer.Option("--manifest", help="Also write a research run manifest for this proposal."),
+    ] = None,
     mode: ModeOption = None,
     cache_dir: CacheOption = None,
 ) -> None:
     """Propose a phenotype concept set awaiting human review and approval."""
     settings = get_settings()
+    started = utc_now()
     with _pipeline(profile, mode, cache_dir) as pipeline:
         try:
             artifact = pipeline.propose_concept_set(pipeline.make_request(text))
         except BioSemAlignError as exc:
             typer.secho(str(exc), fg=typer.colors.RED, err=True)
             raise typer.Exit(code=2) from exc
-    with atomic_text_writer(
-        output, dir_mode=settings.output_dir_mode, file_mode=settings.output_file_mode
-    ) as handle:
-        handle.write(artifact.model_dump_json(indent=2) + "\n")
+        with atomic_text_writer(
+            output, dir_mode=settings.output_dir_mode, file_mode=settings.output_file_mode
+        ) as handle:
+            handle.write(artifact.model_dump_json(indent=2) + "\n")
+        if manifest is not None:
+            run_manifest = build_run_manifest(
+                pipeline=pipeline,
+                run_id=artifact.run_id,
+                started_at=started,
+                input_sha256=stable_digest({"idea": text}),
+                output_paths=[output],
+                record_counts={"proposed_members": len(artifact.decision.members)},
+            )
+            with atomic_text_writer(
+                manifest, dir_mode=settings.output_dir_mode, file_mode=settings.output_file_mode
+            ) as handle:
+                handle.write(run_manifest.model_dump_json(indent=2) + "\n")
     typer.echo(
         f"proposed {len(artifact.decision.members)} member(s); "
         f"routing={artifact.decision.routing_status.value}; wrote {output}"
     )
+
+
+@phenotype_app.command("pool")
+def phenotype_pool(
+    artifacts: Annotated[
+        list[Path],
+        typer.Option(
+            "--artifact", "-a", help="ConceptSetArtifact JSON (repeatable: pools are united)."
+        ),
+    ],
+    key: Annotated[
+        str,
+        typer.Option("--key", help="Secret that fixes order and item ids; keep it from raters."),
+    ],
+    output: Annotated[Path, typer.Option("--output", "-o", help="Blinded rater sheet (CSV).")],
+    seed: Annotated[int, typer.Option(help="Reshuffles the order; item ids stay the same.")] = 0,
+    exclude: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--exclude", help="Vocabulary:code to leave out, e.g. already rated (repeatable)."
+        ),
+    ] = None,
+) -> None:
+    """Write a blinded rater sheet for the union of the artifacts' candidate pools."""
+    from biosemalign.evaluation.pool import build_pool, write_pool
+    from biosemalign.schemas.phenotyping import ConceptSetArtifact
+
+    try:
+        loaded = [
+            ConceptSetArtifact.model_validate_json(path.read_text(encoding="utf-8"))
+            for path in artifacts
+        ]
+        rows = build_pool(loaded, key=key, seed=seed, exclude=exclude or ())
+    except (OSError, ValueError) as exc:
+        typer.secho(f"cannot build the pool: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from exc
+    write_pool(output, rows)
+    typer.echo(f"wrote {len(rows)} item(s) to {output}")
 
 
 @phenotype_app.command("review")
@@ -1252,6 +1402,194 @@ def phenotype_verify(
             typer.echo(f"    - {error}")
     if invalid:
         raise typer.Exit(code=1)
+
+
+# -- gold sets and concept-set evaluation ------------------------------------
+
+gold_app = typer.Typer(
+    help="Build gold concept sets for evaluating phenotype sets.", no_args_is_help=True
+)
+app.add_typer(gold_app, name="gold")
+
+
+def _write_json(path: Path, payload: str) -> None:
+    settings = get_settings()
+    with atomic_text_writer(
+        path, dir_mode=settings.output_dir_mode, file_mode=settings.output_file_mode
+    ) as handle:
+        handle.write(payload + "\n")
+
+
+@gold_app.command("import")
+def gold_import(
+    tool: Annotated[str, typer.Argument(help="Gold-set tool, e.g. 'meddra_smq'.")],
+    source: Annotated[Path, typer.Option("--source", help="Release folder or archive to read.")],
+    output: Annotated[Path, typer.Option("--output", "-o", help="GoldConceptSet JSON to write.")],
+    opt: OptOption = None,
+) -> None:
+    """Build a gold set from a terminology's standard query (e.g. a MedDRA SMQ)."""
+    options = _parse_options(opt)
+    builder = _tool(f"gold_{tool}")
+    try:
+        gold = builder(source, output=output, **options)
+    except (BioSemAlignError, TypeError) as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from exc
+    typer.echo(f"wrote gold set {gold.gold_set_id} with {len(gold.members)} member(s) to {output}")
+    if gold.notes:
+        typer.echo(f"  {gold.notes}")
+
+
+@gold_app.command("from-sheet")
+def gold_from_sheet_command(
+    sheet: Annotated[Path, typer.Argument(help="Filled rater or adjudication sheet (CSV).")],
+    gold_set_id: Annotated[str, typer.Option("--id", help="Identifier of the gold set.")],
+    name: Annotated[str, typer.Option("--name", help="The clinical idea the set represents.")],
+    terminology: Annotated[str, typer.Option("--terminology", help="Vocabulary of the codes.")],
+    output: Annotated[Path, typer.Option("--output", "-o", help="GoldConceptSet JSON to write.")],
+    source: Annotated[
+        str, typer.Option("--source", help="rater, adjudicated or clinician.")
+    ] = "rater",
+    release: Annotated[str | None, typer.Option("--release", help="Terminology release.")] = None,
+) -> None:
+    """Turn a filled rater sheet into a gold set; excluded items are left out."""
+    from biosemalign.evaluation.pool import gold_from_sheet, read_sheet
+
+    try:
+        gold = gold_from_sheet(
+            read_sheet(sheet),
+            gold_set_id=gold_set_id,
+            name=name,
+            terminology=terminology,
+            source=source,
+            terminology_release=release,
+        )
+    except (OSError, ValueError) as exc:
+        typer.secho(f"cannot read the sheet: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from exc
+    _write_json(output, gold.model_dump_json(indent=2))
+    typer.echo(f"wrote gold set {gold_set_id} with {len(gold.members)} member(s) to {output}")
+
+
+def _score_line(name: str, scores: Any) -> str:
+    def fmt(value: float | None) -> str:
+        return "n/a" if value is None else f"{value:.3f}"
+
+    return (
+        f"{name}: P={fmt(scores.precision)} R={fmt(scores.recall)} F1={fmt(scores.f1)} "
+        f"(tp={scores.tp} fp={scores.fp} fn={scores.fn})"
+    )
+
+
+@app.command("evaluate-set")
+def evaluate_set(
+    gold_path: Annotated[Path, typer.Option("--gold", help="GoldConceptSet JSON.")],
+    artifact_path: Annotated[
+        Path,
+        typer.Option("--artifact", "-a", help="ConceptSetArtifact or exported ConceptSet JSON."),
+    ],
+    stage: Annotated[
+        str, typer.Option(help="What to score: expansion (the pool), proposal, or approved.")
+    ] = "proposal",
+    bundle: Annotated[
+        bool,
+        typer.Option(
+            "--bundle/--no-bundle",
+            help="List codes absent from the configured lexicon bundle (BIOSEMALIGN_LEXICON_PATH).",
+        ),
+    ] = False,
+    output: Annotated[
+        Path | None, typer.Option("--output", "-o", help="Evaluation report JSON.")
+    ] = None,
+) -> None:
+    """Score a proposed or approved concept set against a gold set."""
+    from biosemalign.evaluation.set_metrics import evaluate_concept_set
+    from biosemalign.knowledge.lexicon.licensing import require_license_environment
+    from biosemalign.knowledge.providers.lexicon import LexiconStore
+    from biosemalign.schemas.evaluation import GoldConceptSet
+    from biosemalign.schemas.phenotyping import ConceptSet, ConceptSetArtifact
+
+    if stage not in {"expansion", "proposal", "approved"}:
+        typer.secho(f"unknown stage {stage!r}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2)
+    settings = get_settings()
+    store = None
+    try:
+        gold = GoldConceptSet.model_validate_json(gold_path.read_text(encoding="utf-8"))
+        payload = json.loads(artifact_path.read_text(encoding="utf-8"))
+        artifact: Any = (
+            ConceptSet.model_validate(payload)
+            if "concept_set_id" in payload
+            else ConceptSetArtifact.model_validate(payload)
+        )
+        if bundle:
+            if settings.lexicon_path is None:
+                raise ValueError("--bundle needs BIOSEMALIGN_LEXICON_PATH")
+            store = LexiconStore(settings.lexicon_path, expected_sha256=settings.lexicon_sha256)
+            require_license_environment(store.manifest, settings)
+        report = evaluate_concept_set(gold, artifact, stage=stage, store=store)  # type: ignore[arg-type]
+    except (OSError, ValueError, BioSemAlignError) as exc:
+        typer.secho(f"cannot evaluate: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from exc
+    finally:
+        if store is not None:
+            store.close()
+    typer.echo(f"gold {report.gold_set_id} vs {report.artifact_id} ({report.stage})")
+    typer.echo("  " + _score_line("narrow", report.narrow))
+    typer.echo("  " + _score_line("broad", report.broad))
+    if report.stratum_macro_f1 is not None:
+        typer.echo(f"  stratum macro-F1: {report.stratum_macro_f1:.3f}")
+    typer.echo(f"  pool size: {report.pool_size}")
+    if report.cumulative_recall:
+        typer.echo("  cumulative recall:")
+        for step in report.cumulative_recall:
+            recall = "n/a" if step.recall is None else f"{step.recall:.3f}"
+            typer.echo(f"    {step.channel}: {recall} (+{step.members})")
+    if report.gold_not_in_bundle is not None:
+        typer.echo(f"  gold members not in the bundle: {len(report.gold_not_in_bundle)}")
+        typer.echo(
+            f"  proposed members not in the bundle: {len(report.predicted_not_in_bundle or [])}"
+        )
+    if output is not None:
+        _write_json(output, report.model_dump_json(indent=2))
+
+
+@app.command("evaluate-agreement")
+def evaluate_agreement(
+    first: Annotated[Path, typer.Argument(help="First rater's filled sheet (CSV).")],
+    second: Annotated[Path, typer.Argument(help="Second rater's filled sheet (CSV).")],
+    output: Annotated[
+        Path | None, typer.Option("--output", "-o", help="Agreement report JSON.")
+    ] = None,
+) -> None:
+    """Cohen's kappa between two raters, three-class (narrow/broad/exclude) and binary."""
+    from biosemalign.evaluation.agreement import binary_kappa, cohen_kappa
+    from biosemalign.evaluation.pool import paired_labels, read_sheet
+
+    try:
+        left, right = paired_labels(read_sheet(first), read_sheet(second))
+    except (OSError, ValueError) as exc:
+        typer.secho(f"cannot compare the sheets: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from exc
+    three, binary = cohen_kappa(left, right), binary_kappa(left, right)
+
+    def fmt(value: float | None) -> str:
+        return "undefined (one category only)" if value is None else f"{value:.3f}"
+
+    typer.echo(f"items: {three.n}")
+    typer.echo(f"three-class kappa: {fmt(three.kappa)} (observed {three.observed:.3f})")
+    typer.echo(f"binary kappa: {fmt(binary.kappa)} (observed {binary.observed:.3f})")
+    if output is not None:
+        _write_json(
+            output,
+            json.dumps(
+                {
+                    "three_class": three.model_dump(mode="json"),
+                    "binary": binary.model_dump(mode="json"),
+                },
+                indent=2,
+            ),
+        )
 
 
 # -- helpers ---------------------------------------------------------------

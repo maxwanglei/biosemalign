@@ -145,7 +145,7 @@ def test_schema_export_is_deterministic_and_check_fails_for_missing_or_stale(tmp
     assert main(["--output-dir", str(tmp_path), "--check"]) == 1
     assert "out of date" in capsys.readouterr().err
     paths = export_schemas(tmp_path)
-    assert len(paths) == len(ROOT_CONTRACTS) == 18
+    assert len(paths) == len(ROOT_CONTRACTS) == 19
     for path in paths:
         payload = json.loads(path.read_text())
         assert payload["$schema"].endswith("2020-12/schema")

@@ -241,3 +241,103 @@ def test_phenotyping_guarantees_g2_g4_m6_and_manifest(
                 cache=ResponseCache(cache_dir, mode=settings.mode),
                 workflow=lambda ctx: ctx,  # type: ignore[arg-type,return-value]
             )
+
+
+def test_group_expansion_climbs_to_the_nearest_group_and_back_down(
+    pheno_bundle: tuple[Path, LexiconManifest], tmp_path: Path
+) -> None:
+    bundle, manifest = pheno_bundle
+    profile = appendix_a_phenotyping_profile()
+    cache_dir = tmp_path / "cache"
+    settings = synthetic_settings(
+        cache_dir, lexicon_path=bundle, lexicon_sha256=manifest.bundle_sha256
+    )
+    with BioSemAlign(
+        profile, settings=settings, cache=ResponseCache(cache_dir, mode=settings.mode)
+    ) as pipeline:
+        sau = pipeline.build_sau(pipeline.make_request("severe toy fever"), pipeline.new_run())[0]
+        anchor = pipeline.knowledge.provider_for("ToyDisease").lookup("D2")
+        assert anchor is not None
+        context = pipeline._op_context
+        expander = build(
+            "expand",
+            "hierarchy",
+            context,
+            {
+                "group_classes": ["Group"],
+                "group_predicates": ["is_a", "in_group"],
+                "group_max_hops": 2,
+            },
+        )
+        assert expander.version == "0.2.0"
+        assert expander.options["group_classes"] == ["Group"]
+        assert "group_classes" not in build("expand", "hierarchy", context, {}).options
+        expansion = expander.expand(sau, [anchor])
+        by_code = {m.concept.candidate_id: m for m in expansion.members}
+        # Only descendants of the group are members; the climb itself adds none.
+        assert set(by_code) == {"D1", "D3"}
+        assert [(s.predicate, s.direction) for s in by_code["D3"].path] == [
+            ("is_a", "outgoing"),
+            ("in_group", "outgoing"),
+            ("in_group", "incoming"),
+            ("is_a", "incoming"),
+        ]
+        assert by_code["D3"].hops == 4
+
+        # Without group options the selector keeps its default reading.
+        default = HierarchySelector(pipeline.knowledge, profile).select(sau, expansion)
+        assert {m.concept_code: m.scope for m in default.members} == {
+            "D2": "narrow",
+            "D1": "broad",
+            "D3": "broad",
+        }
+        grouped = build("select", "hierarchy", context, {"group_classes": ["Group"]})
+        assert grouped.version == "0.2.0"
+        assert grouped.options == {"group_classes": ["Group"]}
+        assert build("select", "hierarchy", context, {}).options == {}
+        proposal = grouped.select(sau, expansion)
+        members = {m.concept_code: m for m in proposal.members}
+        assert members["D3"].scope == "narrow"
+        assert members["D3"].relation is RelationshipType.RELATED_NOT_EQUIVALENT
+        assert "toy fever disorders" in members["D3"].reason
+        broad = build(
+            "select",
+            "hierarchy",
+            context,
+            {
+                "group_classes": ["Group"],
+                "group_scope": "broad",
+                "group_relation": "TARGET_NARROWER_THAN_SOURCE",
+            },
+        ).select(sau, expansion)
+        assert {m.concept_code: (m.scope, m.relation) for m in broad.members}["D1"] == (
+            "broad",
+            RelationshipType.TARGET_NARROWER_THAN_SOURCE,
+        )
+
+        # Anchors and members outside member_classes are kept but excluded, with a reason.
+        only_groups = build("select", "hierarchy", context, {"member_classes": ["Group"]}).select(
+            sau, expansion
+        )
+        excluded = {m.concept_code: m for m in only_groups.members}
+        assert excluded["D2"].included is False
+        assert "Disease" in excluded["D2"].reason
+        with pytest.raises(ConfigurationError):
+            build("select", "hierarchy", context, {"unknown": True})
+
+        # A group predicate the profile does not allow is never climbed (G2).
+        strict = profile.model_copy(
+            update={
+                "knowledge": profile.knowledge.model_copy(
+                    update={"allowed_relationships": ["is_a"]}
+                )
+            }
+        )
+        limited = HierarchyExpander(
+            pipeline.knowledge,
+            strict,
+            group_classes=["Group"],
+            group_predicates=["is_a", "in_group"],
+            group_max_hops=2,
+        ).expand(sau, [anchor])
+        assert limited.members == []

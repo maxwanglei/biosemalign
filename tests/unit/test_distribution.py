@@ -62,6 +62,7 @@ def test_distribution_accepts_complete_wheel_and_reports_missing_files(tmp_path)
         ("data/restricted/file.txt", "forbidden raw/restricted path"),
         ("tests/fixtures/sample.txt", "forbidden test fixture"),
         ("cache.sqlite", "forbidden data artifact"),
+        ("MedAscii/llt.asc", "forbidden data artifact"),
         ("settings/.env.secret", "forbidden environment file"),
     ],
 )

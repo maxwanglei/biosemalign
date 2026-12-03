@@ -23,7 +23,9 @@ from typing import Any
 from biosemalign.exceptions import LexiconError
 from biosemalign.knowledge.lexicon.build import bulk_config, require_duckdb
 from biosemalign.knowledge.lexicon.crosswalk import build_crosswalk
+from biosemalign.knowledge.lexicon.licensing import require_license_environment
 from biosemalign.knowledge.providers.lexicon import LexiconStore
+from biosemalign.settings import Settings, get_settings
 from biosemalign.targets import load_target_spec
 
 __all__ = ["AuditReport", "audit_bundle"]
@@ -51,6 +53,7 @@ def audit_bundle(
     equivalence_keys: Sequence[str] | None = None,
     expected_sha256: str | None = None,
     write_crosswalk: bool = False,
+    settings: Settings | None = None,
 ) -> AuditReport:
     """Measure how much of a bundle reaches the target's ingredients; write the report."""
     duckdb = require_duckdb()
@@ -58,6 +61,7 @@ def audit_bundle(
     store = LexiconStore(path, expected_sha256=expected_sha256)
     manifest = store.manifest
     try:
+        require_license_environment(manifest, settings or get_settings())
         target_id = store.vocabulary_id(target)
     finally:
         store.close()

@@ -34,6 +34,7 @@ from biosemalign.knowledge.lexicon.contract import (
     MANIFEST_FILE,
     NORMALIZER_VERSION,
     RANKED_INDEXES,
+    SYNONYM_TYPE_PRECEDENCE,
     TABLES,
     LexiconDeclaration,
     LexiconManifest,
@@ -362,6 +363,7 @@ def _validate(con: duckdb.DuckDBPyConnection, declaration: LexiconDeclaration) -
         "synonyms": ("vocabulary_id", "concept_code", "synonym"),
         "relationships": TABLES["relationships"].required,
         "xrefs": TABLES["xrefs"].required,
+        "definitions": TABLES["definitions"].required,
     }
     for table, columns in identifier_columns.items():
         for column in columns:
@@ -370,7 +372,7 @@ def _validate(con: duckdb.DuckDBPyConnection, declaration: LexiconDeclaration) -
             )
             if blank:
                 problems.append(f"{table}.{column}: {blank} blank value(s)")
-            if column != "synonym" and column != "concept_name":
+            if column not in {"synonym", "concept_name", "definition"}:
                 padded = count(
                     f"SELECT count(*) FROM typed_{table} WHERE {column} <> trim({column})"
                 )
@@ -426,6 +428,7 @@ def _validate(con: duckdb.DuckDBPyConnection, declaration: LexiconDeclaration) -
     references = {
         "synonyms": [("vocabulary_id", "concept_code")],
         "xrefs": [("vocabulary_id", "concept_code")],
+        "definitions": [("vocabulary_id", "concept_code")],
         "relationships": [
             ("vocabulary_id_1", "concept_code_1"),
             ("vocabulary_id_2", "concept_code_2"),
@@ -490,23 +493,30 @@ def _build_synonyms(
     )
     con.execute(
         "CREATE TABLE synonym_rows AS SELECT r.vocabulary_id, r.concept_code, r.synonym, "
-        "r.synonym_type, COALESCE(a.canonical, r.source) AS source FROM ("
+        "r.synonym_type, COALESCE(a.canonical, r.source) AS source, r.source_code FROM ("
         "SELECT vocabulary_id, concept_code, concept_name AS synonym, 'preferred' AS synonym_type, "
-        "COALESCE(NULLIF(trim(name_source), ''), vocabulary_id) AS source FROM typed_concepts "
+        "COALESCE(NULLIF(trim(name_source), ''), vocabulary_id) AS source, "
+        "CAST(NULL AS VARCHAR) AS source_code FROM typed_concepts "
         "UNION ALL SELECT vocabulary_id, concept_code, synonym, NULLIF(trim(synonym_type), ''), "
-        "COALESCE(NULLIF(trim(source), ''), vocabulary_id) FROM typed_synonyms) r "
+        "COALESCE(NULLIF(trim(source), ''), vocabulary_id), NULLIF(trim(source_code), '') "
+        "FROM typed_synonyms) r "
         "LEFT JOIN source_aliases a ON a.raw = r.source"
     )
     con.execute(
         "CREATE TABLE sources AS SELECT (row_number() OVER (ORDER BY source))::INTEGER AS "
         "source_key, source FROM (SELECT DISTINCT source FROM synonym_rows)"
     )
+    # One row per (concept, name, source). When a source lists the name under
+    # several types, the strongest type — and that row's source code — is kept.
     con.execute(
         "CREATE TABLE synonym_distinct AS SELECT row_number() OVER "
         "(ORDER BY s.vocabulary_id, s.concept_code, s.synonym, s.source) AS synonym_id, "
-        "s.*, c.concept_key, k.source_key FROM ("
-        "SELECT vocabulary_id, concept_code, synonym, source, min(synonym_type) AS synonym_type "
-        "FROM synonym_rows GROUP BY ALL) s "
+        "s.vocabulary_id, s.concept_code, s.synonym, s.source, s.synonym_type, s.source_code, "
+        "c.concept_key, k.source_key FROM ("
+        "SELECT vocabulary_id, concept_code, synonym, source, synonym_type, source_code "
+        "FROM synonym_rows QUALIFY row_number() OVER (PARTITION BY vocabulary_id, concept_code, "
+        f"synonym, source ORDER BY {_synonym_rank_sql()}, synonym_type NULLS LAST, "
+        "source_code NULLS FIRST) = 1) s "
         "JOIN concepts c USING (vocabulary_id, concept_code) JOIN sources k USING (source)"
     )
     con.execute("CREATE TABLE synonym_text (synonym_id BIGINT, normalized VARCHAR)")
@@ -579,7 +589,7 @@ def _build_synonyms(
         raise LexiconError(f"normalized {written} of {expected} names; the build is incomplete")
     con.execute(
         "CREATE TABLE synonyms AS SELECT d.synonym_id, d.vocabulary_id, d.concept_code, "
-        "d.synonym, d.synonym_type, d.source, t.normalized "
+        "d.synonym, d.synonym_type, d.source, t.normalized, d.source_code "
         "FROM synonym_distinct d JOIN synonym_text t USING (synonym_id) WHERE t.normalized <> '' "
         "ORDER BY d.vocabulary_id, d.concept_code, d.synonym_id"
     )
@@ -599,10 +609,27 @@ def _build_synonyms(
         "key_type, trim(key_value) AS key_value, NULLIF(trim(assertion_source), '') AS "
         "assertion_source FROM typed_xrefs ORDER BY vocabulary_id, concept_code, key_type, key_value"
     )
+    con.execute(
+        "CREATE TABLE definitions AS SELECT DISTINCT vocabulary_id, concept_code, "
+        "trim(definition) AS definition, COALESCE(NULLIF(trim(source), ''), vocabulary_id) "
+        "AS source FROM typed_definitions ORDER BY vocabulary_id, concept_code, definition, source"
+    )
     return {
         kind: (documents[kind], lengths[kind] / documents[kind] if documents[kind] else 1.0)
         for kind in kinds
     }
+
+
+def _synonym_rank_sql() -> str:
+    """SQL ranking a ``synonym_type`` by :data:`SYNONYM_TYPE_PRECEDENCE`.
+
+    A type the list does not name ranks right after ``synonym``.
+    """
+    generic = SYNONYM_TYPE_PRECEDENCE.index("synonym") + 0.5
+    cases = " ".join(
+        f"WHEN '{kind}' THEN {rank}" for rank, kind in enumerate(SYNONYM_TYPE_PRECEDENCE)
+    )
+    return f"(CASE synonym_type {cases} ELSE {generic} END)"
 
 
 def _drop_working_tables(con: duckdb.DuckDBPyConnection) -> None:
@@ -643,6 +670,8 @@ def _create_indexes(con: duckdb.DuckDBPyConnection) -> None:
         "CREATE INDEX synonyms_normalized ON synonyms (normalized)",
         "CREATE INDEX synonyms_concept ON synonyms (vocabulary_id, concept_code)",
         "CREATE INDEX relationships_subject ON relationships (vocabulary_id_1, concept_code_1)",
+        "CREATE INDEX relationships_object ON relationships (vocabulary_id_2, concept_code_2)",
+        "CREATE INDEX definitions_concept ON definitions (vocabulary_id, concept_code)",
         "CREATE INDEX xrefs_concept ON xrefs (vocabulary_id, concept_code)",
         "CREATE INDEX xrefs_key ON xrefs (key_type, key_value)",
     ):
@@ -656,7 +685,8 @@ def _row_counts(con: duckdb.DuckDBPyConnection, declaration: LexiconDeclaration)
         for (name,) in con.execute(
             "SELECT table_name FROM information_schema.tables ORDER BY table_name"
         ).fetchall()
-        if name in {"concepts", "synonyms", "relationships", "xrefs"} or name.endswith("_postings")
+        if name in {"concepts", "synonyms", "relationships", "xrefs", "definitions"}
+        or name.endswith("_postings")
     ]
     for table in tables:
         row = con.execute(f"SELECT count(*) FROM {table}").fetchone()

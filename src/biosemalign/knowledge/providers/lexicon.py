@@ -34,6 +34,7 @@ from biosemalign.knowledge.lexicon.build import (
     trigrams,
 )
 from biosemalign.knowledge.lexicon.contract import (
+    INEXACT_SYNONYM_TYPES,
     LEXICON_CONTRACT_VERSION,
     MANIFEST_FILE,
     NORMALIZER_VERSION,
@@ -41,7 +42,12 @@ from biosemalign.knowledge.lexicon.contract import (
 )
 from biosemalign.logging import get_logger
 from biosemalign.schemas.decision import ConceptValidation
-from biosemalign.schemas.knowledge import CandidateConcept, KnowledgeStatement, RetrievalEvidence
+from biosemalign.schemas.knowledge import (
+    CandidateConcept,
+    Definition,
+    KnowledgeStatement,
+    RetrievalEvidence,
+)
 from biosemalign.schemas.provenance import ResourceProvenance
 from biosemalign.util import normalize_text, tokenize
 
@@ -94,6 +100,12 @@ class LexiconHit:
     source: str
     synonym_id: int
     score: float
+    source_code: str | None = None
+
+    @property
+    def atom_id(self) -> str:
+        """The source's identifier for the matched name, else the bundle's synonym id."""
+        return self.source_code if self.source_code is not None else str(self.synonym_id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,6 +190,8 @@ class LexiconStore:
         self._predicate_cache: OrderedDict[Any, Any] = OrderedDict()
         self._corpus_cache: OrderedDict[Any, Any] = OrderedDict()
         self._code_cache: OrderedDict[Any, Any] = OrderedDict()
+        self._definition_cache: OrderedDict[Any, Any] = OrderedDict()
+        self._codes_for_key_cache: OrderedDict[Any, Any] = OrderedDict()
         # Each vocabulary owns one contiguous range of concept keys, and the
         # source table is tiny; both let ranked postings stay integer-only.
         self._key_ranges = {
@@ -193,6 +207,13 @@ class LexiconStore:
         # Bundles built before relationships carried a source lack the column.
         self._edge_source_column = any(
             row[0] == "assertion_source" for row in self._rows("DESCRIBE relationships")
+        )
+        # Contract 1.0 bundles have neither definitions nor synonym source codes.
+        self._synonym_source_code = any(
+            row[0] == "source_code" for row in self._rows("DESCRIBE synonyms")
+        )
+        self._has_definitions = bool(
+            self._rows("SELECT 1 FROM information_schema.tables WHERE table_name = 'definitions'")
         )
 
     @property
@@ -245,20 +266,28 @@ class LexiconStore:
         return value
 
     def exact(self, text: str, vocabularies: Sequence[str]) -> list[LexiconHit]:
-        """Names equal to ``text`` after the engine's normalization."""
+        """Names equal to ``text`` after the engine's normalization.
+
+        Synonyms typed broad, narrow or related name another concept and are
+        skipped. They are filtered here rather than in SQL, which keeps the
+        lookup on the ``normalized`` index.
+        """
         normalized = normalize_text(text)
         if not normalized:
             return []
         wanted = set(vocabularies)
+        source_code = "source_code" if self._synonym_source_code else "NULL"
         rows = self._rows(
-            "SELECT vocabulary_id, concept_code, synonym, source, synonym_id FROM synonyms "
-            "WHERE normalized = ?",
+            "SELECT vocabulary_id, concept_code, synonym, source, synonym_id, synonym_type, "
+            f"{source_code} FROM synonyms WHERE normalized = ?",
             [normalized],
         )
         return [
-            LexiconHit(vocabulary, code, synonym, source, synonym_id, score=100.0)
-            for vocabulary, code, synonym, source, synonym_id in sorted(rows)
-            if vocabulary in wanted
+            LexiconHit(vocabulary, code, synonym, source, synonym_id, 100.0, atom)
+            for vocabulary, code, synonym, source, synonym_id, kind, atom in sorted(
+                rows, key=lambda row: row[:5]
+            )
+            if vocabulary in wanted and kind not in INEXACT_SYNONYM_TYPES
         ]
 
     def supports(self, method: str) -> bool:
@@ -332,8 +361,28 @@ class LexiconStore:
         for concept_key, (score, synonym_id) in ranked:
             vocabulary, code = self.concept_for_key(concept_key)
             source = self.source_name(owners[synonym_id][1])
-            hits.append(LexiconHit(vocabulary, code, None, source, synonym_id, round(score, 6)))
+            hits.append(
+                LexiconHit(
+                    vocabulary,
+                    code,
+                    None,
+                    source,
+                    synonym_id,
+                    round(score, 6),
+                    self._source_code(vocabulary, code, synonym_id),
+                )
+            )
         return hits
+
+    def _source_code(self, vocabulary_id: str, code: str, synonym_id: int) -> str | None:
+        if not self._synonym_source_code:
+            return None
+        rows = self._rows(
+            "SELECT source_code FROM synonyms WHERE vocabulary_id = ? AND concept_code = ? "
+            "AND synonym_id = ?",
+            [vocabulary_id, code, synonym_id],
+        )
+        return str(rows[0][0]) if rows and rows[0][0] is not None else None
 
     def key_ranges(self, vocabularies: Iterable[str]) -> list[tuple[int, int]]:
         """Concept-key ranges of the named vocabularies (each is contiguous)."""
@@ -382,23 +431,84 @@ class LexiconStore:
         return found
 
     def names(self, vocabulary_id: str, codes: Iterable[str]) -> dict[str, list[tuple[str, str]]]:
-        """Every (name, source) of each concept, preferred name first."""
+        """Every (name, source) of each concept, preferred name first.
+
+        Broad, narrow and related synonyms are left out: they name another
+        concept, so they are neither synonyms nor a source's assertion of this one.
+        """
         names: dict[str, list[tuple[str, str]]] = {}
         for code in sorted(set(codes)):
 
             def load(code: str = code) -> list[tuple[str, str]]:
                 return [
                     (str(synonym), str(source))
-                    for synonym, source in self._rows(
-                        "SELECT synonym, source FROM synonyms "
+                    for synonym, source, kind in self._rows(
+                        "SELECT synonym, source, synonym_type FROM synonyms "
                         "WHERE vocabulary_id = ? AND concept_code = ? "
                         "ORDER BY synonym_type = 'preferred' DESC, synonym_id",
                         [vocabulary_id, code],
                     )
+                    if kind not in INEXACT_SYNONYM_TYPES
                 ]
 
             names[code] = self._memoized(self._names_cache, (vocabulary_id, code), load)
         return names
+
+    def definitions(
+        self, vocabulary_id: str, codes: Iterable[str]
+    ) -> dict[str, list[tuple[str, str]]]:
+        """Every (definition, source) of each concept that has one, in text order."""
+        if not self._has_definitions:
+            return {}
+        found: dict[str, list[tuple[str, str]]] = {}
+        for code in sorted(set(codes)):
+
+            def load(code: str = code) -> list[tuple[str, str]]:
+                return [
+                    (str(text), str(source))
+                    for text, source in self._rows(
+                        "SELECT definition, source FROM definitions "
+                        "WHERE vocabulary_id = ? AND concept_code = ? "
+                        "ORDER BY definition, source",
+                        [vocabulary_id, code],
+                    )
+                ]
+
+            rows = self._memoized(self._definition_cache, (vocabulary_id, code), load)
+            if rows:
+                found[code] = rows
+        return found
+
+    def codes_for_key(
+        self, key_type: str, key_value: str, *, vocabularies: Iterable[str] | None = None
+    ) -> list[tuple[str, str]]:
+        """Every ``(vocabulary, code)`` carrying an equivalence key, sorted.
+
+        A concept's own identity counts as a key, as in :meth:`keys`: the key
+        type ``ToyTerm`` with value ``200`` finds ToyTerm concept 200.
+        """
+
+        def load() -> list[tuple[str, str]]:
+            found = {
+                (str(vocabulary), str(code))
+                for vocabulary, code in self._rows(
+                    "SELECT vocabulary_id, concept_code FROM xrefs "
+                    "WHERE key_type = ? AND key_value = ?",
+                    [key_type, key_value],
+                )
+            }
+            own = self.vocabulary_id(key_type)
+            if own is not None and self.concepts(own, [key_value]):
+                found.add((own, key_value))
+            return sorted(found)
+
+        matches: list[tuple[str, str]] = self._memoized(
+            self._codes_for_key_cache, (key_type, key_value), load
+        )
+        if vocabularies is None:
+            return list(matches)
+        wanted = set(vocabularies)
+        return [match for match in matches if match[0] in wanted]
 
     def family(self, vocabulary_id: str) -> tuple[str, ...]:
         """The vocabulary first, then those its relationships may cross into."""
@@ -662,7 +772,7 @@ class LexiconProvider:
                     provider=self.provider_name,
                     score=hit.score,
                     rank=rank,
-                    source_atom_id=str(hit.synonym_id),
+                    source_atom_id=hit.atom_id,
                     source_vocabulary=hit.source,
                 )
             )
@@ -738,6 +848,7 @@ class LexiconProvider:
     def _build(self, codes: Sequence[str]) -> dict[str, CandidateConcept]:
         rows = self.store.concepts(self.vocabulary, codes)
         names = self.store.names(self.vocabulary, rows)
+        definitions = self.store.definitions(self.vocabulary, rows)
         self._touch()
         release = self.terminology_release()
         built: dict[str, CandidateConcept] = {}
@@ -753,6 +864,10 @@ class LexiconProvider:
                 vocabulary_version=release,
                 concept_class=row.concept_class,
                 synonyms=synonyms,
+                definitions=[
+                    Definition(text=text, source=source)
+                    for text, source in definitions.get(code, [])
+                ],
                 status=_status(row.status),
                 remapped_to=[row.replaced_by] if row.replaced_by else [],
                 source_vocabularies=sources,

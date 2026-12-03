@@ -15,8 +15,9 @@ from biosemalign.enums import ReadinessStatus, SourceType
 from biosemalign.exceptions import ConfigurationError, LexiconError
 from biosemalign.kernel.guards import require_non_destructive
 from biosemalign.knowledge.lexicon.build import bulk_config, file_sha256, require_duckdb
-from biosemalign.knowledge.lexicon.contract import NORMALIZER_VERSION
+from biosemalign.knowledge.lexicon.contract import INEXACT_SYNONYM_TYPES, NORMALIZER_VERSION
 from biosemalign.knowledge.lexicon.crosswalk import build_crosswalk
+from biosemalign.knowledge.lexicon.licensing import require_license_environment
 from biosemalign.knowledge.providers.lexicon import LexiconStore
 from biosemalign.modules import OpContext, build
 from biosemalign.modules.base import Cleaner
@@ -31,6 +32,7 @@ from biosemalign.schemas.sau import (
     SemanticAlignmentUnit,
 )
 from biosemalign.schemas.source import SourceRecord
+from biosemalign.settings import get_settings
 from biosemalign.targets import builtin_specs, load_target_spec
 from biosemalign.util import normalize_text
 
@@ -95,6 +97,11 @@ def code_terms(
     bundle_path = Path(bundle)
     store = LexiconStore(bundle_path, expected_sha256=expected_sha256)
     manifest = store.manifest
+    try:
+        require_license_environment(manifest, get_settings())
+    except ConfigurationError:
+        store.close()
+        raise
     index = bundle_path / manifest.index_file
     served = [v.vocabulary_id for v in manifest.vocabularies]
     try:
@@ -442,8 +449,10 @@ def _code(
         "[]::VARCHAR[] AS cleaned_by, "
         "CAST(NULL AS VARCHAR) AS cleaned_query "
         "FROM terms t JOIN lex.synonyms s ON s.normalized = t.normalized "
-        "WHERE list_contains(?::VARCHAR[], s.vocabulary_id) GROUP BY ALL",
-        [exact_pass_name, vocabularies],
+        "WHERE list_contains(?::VARCHAR[], s.vocabulary_id) "
+        "AND (s.synonym_type IS NULL OR NOT list_contains(?::VARCHAR[], s.synonym_type)) "
+        "GROUP BY ALL",
+        [exact_pass_name, vocabularies, list(INEXACT_SYNONYM_TYPES)],
     )
 
 
@@ -530,8 +539,9 @@ def _code_cleaned(
         "any_value(q.cleaned_query) AS cleaned_query "
         "FROM cleaned_queries q JOIN lex.synonyms s ON s.normalized = q.cleaned_query "
         "WHERE list_contains(?::VARCHAR[], s.vocabulary_id) "
+        "AND (s.synonym_type IS NULL OR NOT list_contains(?::VARCHAR[], s.synonym_type)) "
         "GROUP BY q.term_key, s.vocabulary_id, s.concept_code",
-        [pass_name, vocabularies],
+        [pass_name, vocabularies, list(INEXACT_SYNONYM_TYPES)],
     )
     con.execute("DROP TABLE cleaned_queries")
 

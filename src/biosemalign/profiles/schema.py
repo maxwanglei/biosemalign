@@ -264,6 +264,17 @@ class KnowledgeConfig(BioSemAlignModel):
             return False
         return not self.allowed_relationships or predicate in self.allowed_relationships
 
+    def permits_step(self, predicate: str, direction: str) -> bool:
+        """Whether one expansion step may enter a concept set (G2).
+
+        A lexical step records how a label matched, not a relationship, so only
+        the prohibited list applies to it. Any other step goes through
+        :meth:`permits`.
+        """
+        if direction == "lexical":
+            return predicate not in self.prohibited_relationships
+        return self.permits(predicate)
+
 
 class LimitsConfig(BioSemAlignModel):
     """Bounds on knowledge packages, expansions, and progressive enrichment."""

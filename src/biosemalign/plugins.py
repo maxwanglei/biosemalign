@@ -34,6 +34,7 @@ PLUGIN_ENTRY_POINT_GROUP = "biosemalign.plugins"
 BUILTIN_DOMAINS: dict[str, str] = {
     "drug": "biosemalign.domains.drug",
     "hierarchy": "biosemalign.domains.hierarchy",
+    "meddra": "biosemalign.domains.meddra",
 }
 
 _LOADED: set[str] = set()

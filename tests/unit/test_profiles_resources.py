@@ -46,6 +46,19 @@ def test_packaged_profile_and_predicate_policy():
     assert custom_key.use == ["key"]
 
 
+def test_permits_step_checks_lexical_steps_against_prohibitions_only():
+    config = KnowledgeConfig(allowed_relationships=["is_a"], prohibited_relationships=["may_treat"])
+    assert config.permits_step("is_a", "incoming")
+    assert config.permits_step("is_a", "outgoing")
+    assert not config.permits_step("part_of", "incoming")
+    assert not config.permits_step("may_treat", "outgoing")
+    # A lexical step carries a match label, not a relationship, so the allowlist
+    # does not apply; a prohibition still does.
+    assert config.permits_step("lexical:bm25", "lexical")
+    assert not config.permits_step("may_treat", "lexical")
+    assert KnowledgeConfig().permits_step("anything", "incoming")
+
+
 @pytest.mark.parametrize(
     ("model", "values", "message"),
     [
@@ -100,7 +113,7 @@ def test_profile_discovery_precedence(tmp_path, monkeypatch):
     reset_settings_cache()
     assert load_profile("faers_drug_normalization").profile_version == "configured"
     assert load_profile(local / "faers_drug_normalization.yml").profile_version == "local"
-    assert available_profiles() == ["faers_drug_normalization"]
+    assert available_profiles() == ["faers_drug_normalization", "meddra_arm1_hlt"]
     with pytest.raises(ProfileError, match="unknown profile"):
         load_profile("does_not_exist")
     reset_settings_cache()

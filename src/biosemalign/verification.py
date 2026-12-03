@@ -205,11 +205,7 @@ def _concept_set_profile_errors(artifact: ConceptSetArtifact, profile: TaskProfi
             step.predicate
             for member in artifact.expansion.members
             for step in member.path
-            if (
-                step.predicate in profile.knowledge.prohibited_relationships
-                if step.direction == "lexical"
-                else not profile.knowledge.permits(step.predicate)
-            )
+            if not profile.knowledge.permits_step(step.predicate, step.direction)
         }
     )
     if leaked:

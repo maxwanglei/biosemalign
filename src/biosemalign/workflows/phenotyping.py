@@ -59,6 +59,9 @@ __all__ = [
 class PhenotypingWorkflow:
     """Turn one phenotype idea into an audited :class:`ConceptSetArtifact` awaiting approval."""
 
+    #: Version of the concept-set checks and routing this workflow applies.
+    rules_version = "phenotyping-0.1.0"
+
     def __init__(
         self,
         *,
@@ -281,11 +284,7 @@ class PhenotypingWorkflow:
             for member in exp.members:
                 # G2: remove any expanded member resting on a prohibited relationship.
                 if not all(
-                    (
-                        step.predicate not in self.profile.knowledge.prohibited_relationships
-                        if step.direction == "lexical"
-                        else self.profile.knowledge.permits(step.predicate)
-                    )
+                    self.profile.knowledge.permits_step(step.predicate, step.direction)
                     for step in member.path
                 ):
                     continue
@@ -443,7 +442,7 @@ class PhenotypingWorkflow:
         validation = ValidationResult(
             status=status,
             findings=findings,
-            rules_version="phenotyping-0.1.0",
+            rules_version=self.rules_version,
         )
         decision_members = [] if has_error else [m.model_copy(deep=True) for m in proposal.members]
         routing_reasons = ["concept set proposals always require human approval before export (G8)"]
@@ -495,8 +494,8 @@ class PhenotypingWorkflow:
             dict.fromkeys(op.version for tier in self.coding_cascade.tiers for op in tier.matchers)
         )
         run.retriever_version = matcher_versions or None
-        run.validation_rules_version = "phenotyping-0.1.0"
-        run.routing_policy_version = "phenotyping-0.1.0"
+        run.validation_rules_version = self.rules_version
+        run.routing_policy_version = self.rules_version
         run.model = model
         run.workflow = self.workflow_provenance
         frozen = run.freeze()

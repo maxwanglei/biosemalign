@@ -73,6 +73,8 @@ def test_no_operator_bypasses_model_service() -> None:
                     not in {
                         "modules/resolve/llm_backend.py",
                         "domains/drug/providers/rxnav.py",
+                        # A terminology release download, not a model call.
+                        "domains/meddra/tools/fetch.py",
                     }
                 ):
                     direct_llm_http.append(f"{rel}:{node.lineno}")

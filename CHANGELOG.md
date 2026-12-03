@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased — WP9: MedDRA bundle, Arm 1 baseline, set evaluation
+
+Core schema `0.4.0`. Artifacts serialized under `0.2.0`, `0.3.0` and `0.4.0` still verify unchanged.
+
+### Added
+
+- Lexicon contract 1.1 (`biosemalign.knowledge.lexicon.contract`): optional `definitions` table, optional `synonyms.source_code` column, `VocabularyDeclaration.license_class` (`open` | `restricted`, left out of manifests when unset), `INEXACT_SYNONYM_TYPES`, `SYNONYM_TYPE_PRECEDENCE`, `RESTRICTED_ENVIRONMENTS`, and `merge_declarations()`. `LexiconStore.definitions()` and `LexiconStore.codes_for_key()`; candidates carry definitions; a matched synonym's `source_code` becomes `RetrievalEvidence.source_atom_id`; an index on incoming edges. Contract 1.0 bundles still open.
+- `biosemalign.knowledge.lexicon.licensing.require_license_environment()`: a bundle holding a restricted vocabulary is refused by `KnowledgeRouter` and bulk `code_terms` unless the deployment environment is `institutional_server`, `hpc` or `restricted_enclave`.
+- `hierarchy` expander 0.2.0 options `group_classes`, `group_predicates`, `group_max_hops` (climb to the nearest group ancestor, collect its descendants); `hierarchy` selector 0.2.0 options `group_classes`, `group_scope`, `group_relation`, `member_classes` (`HierarchySelectorOptions`). Defaults reproduce WP6 behaviour and provenance.
+- MedDRA domain pack `biosemalign.domains.meddra` (structure only, no MedDRA content): target spec `meddra` (PT, HLT, HLGT, SOC; axis in the predicate), blinded fields `indication` and `drug_role`, profile `meddra_arm1_hlt`, and lexicon tools `import_meddra` (MSSO ASCII folder or zip; allowlisted files only, SMQ files never opened; import report), `gold_meddra_smq` (`smq_to_gold`) and `fetch_meddra` (MSSO API download; settings `BIOSEMALIGN_MEDDRA_*`).
+- `GoldSetMember` and root contract `GoldConceptSet` (19 contracts); `biosemalign.evaluation.set_metrics` (`evaluate_concept_set`, narrow/broad P/R/F1, stratum macro-F1, cumulative recall by channel, members absent from the bundle), `biosemalign.evaluation.agreement` (`cohen_kappa`, `binary_kappa`), and `biosemalign.evaluation.pool` (blinded HMAC-ordered rater pools, rater sheets, `gold_from_sheet`).
+- CLI: generic `lexicon import TOOL` and `lexicon fetch TOOL` with `--opt K=V`; repeatable `lexicon build --declaration`; `phenotype propose --manifest`; `phenotype pool`; `gold import TOOL`; `gold from-sheet`; `evaluate-set`; `evaluate-agreement`.
+- `PhenotypingWorkflow.rules_version`; phenotyping run manifests record it as the validation and routing version and list no remote endpoint when every resource is served from the bundle.
+- `scripts/check_distribution.py` requires the MedDRA pack's YAML files and rejects `.asc` members.
+
+### Changed
+
+- Synonym deduplication in `lexicon build` keeps the strongest synonym type by `SYNONYM_TYPE_PRECEDENCE` (previously the alphabetically first), so a lower-level term that repeats a preferred name no longer hides the preferred type.
+- `KnowledgeConfig.permits_step(predicate, direction)` in `biosemalign.profiles.schema` is now the single G2 step rule (a lexical step is checked only against `prohibited_relationships`; any other step goes through `permits()`). It replaces five inline copies in the phenotyping workflow, `BioSemAlign.expand_code()`, `verify_artifact`, the kernel's expansion tier, and `check_expander_contract`.
+- The pydantic floor is now `pydantic>=2.12`, the first release with field-level `exclude_if`.
+
 ## Unreleased — WP7: extension kit and documents
 
 Core schema `0.4.0`. Artifacts serialized under `0.2.0` and `0.3.0` still verify unchanged.

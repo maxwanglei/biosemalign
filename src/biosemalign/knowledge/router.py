@@ -13,6 +13,7 @@ from types import TracebackType
 
 from biosemalign.enums import ResourceMode
 from biosemalign.exceptions import ConfigurationError, ResourceNotPermitted
+from biosemalign.knowledge.lexicon.licensing import require_license_environment
 from biosemalign.knowledge.providers.base import KnowledgeProvider
 from biosemalign.knowledge.providers.lexicon import LexiconProvider, LexiconStore
 from biosemalign.knowledge.providers.registry import ProviderContext, build_provider
@@ -82,6 +83,17 @@ class KnowledgeRouter:
                 expected_sha256=self.settings.lexicon_sha256,
                 require_pin=self.cache.mode is ResourceMode.FROZEN,
             )
+        if self.lexicon is not None:
+            try:
+                require_license_environment(
+                    self.lexicon.manifest,
+                    self.settings,
+                    environment=self.environment.value if self.environment else None,
+                )
+            except ConfigurationError:
+                if self._owns_lexicon:
+                    self.lexicon.close()
+                raise
         if self.lexicon is not None and self.environment is not None:
             get_registry().require(LOCAL_LEXICON_RESOURCE, environment=self.environment)
 

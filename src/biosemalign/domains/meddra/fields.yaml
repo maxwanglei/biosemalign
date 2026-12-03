@@ -1,0 +1,14 @@
+# Context fields of MedDRA-coded data. A report's indication and the drug's
+# role can carry the outcome under study, so neither reaches a model or a
+# rater (blinded) and neither enters the mapping key.
+fields:
+  - name: indication
+    kind: context
+    use: []
+    required: false
+    blinded: true
+  - name: drug_role
+    kind: context
+    use: []
+    required: false
+    blinded: true

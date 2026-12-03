@@ -229,11 +229,7 @@ class AlignmentKernel:
                     member
                     for member in expansion.members
                     if all(
-                        (
-                            step.predicate not in self.profile.knowledge.prohibited_relationships
-                            if step.direction == "lexical"
-                            else self.profile.knowledge.permits(step.predicate)
-                        )
+                        self.profile.knowledge.permits_step(step.predicate, step.direction)
                         for step in member.path
                     )
                 ]

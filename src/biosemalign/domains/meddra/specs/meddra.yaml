@@ -1,0 +1,44 @@
+# MedDRA target specification. Structure only: no MedDRA codes or names.
+#
+# The multiaxial structure is kept in the predicate (see
+# domains/meddra/tools/ascii_import.py): a PT links to the HLT on its primary
+# path with is_a_primary and to every other HLT with is_a_secondary; HLT->HLGT
+# and HLGT->SOC links are is_a. Because an HLT may sit under several HLGTs,
+# each PT also links straight to its SOCs (primary_soc, secondary_soc).
+spec_id: meddra
+version: "1.0"
+target: MedDRA
+family: [MedDRA]
+subsumption: [is_a_primary, is_a_secondary, is_a]
+
+granularities:
+  PT:
+    via: []
+    terminal: [PT]
+  HLT:
+    via: [is_a_primary, is_a_secondary]
+    max_hops: 1
+    terminal: [HLT]
+    multi: alternatives
+  HLGT:
+    via: [is_a_primary, is_a_secondary, is_a]
+    max_hops: 2
+    terminal: [HLGT]
+    multi: alternatives
+  SOC:
+    via: [primary_soc, secondary_soc]
+    max_hops: 1
+    terminal: [SOC]
+    multi: alternatives
+
+release_bound_predicates: [is_a_primary, is_a_secondary, is_a, primary_soc, secondary_soc]
+edge_target_classes:
+  is_a_primary: HLT
+  is_a_secondary: HLT
+  primary_soc: SOC
+  secondary_soc: SOC
+
+losses:
+  - kind: specificity
+    rule: ancestor
+    description: target is broader than the source term

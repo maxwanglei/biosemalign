@@ -39,8 +39,10 @@ from biosemalign.knowledge.lexicon.build import (
     require_duckdb,
     trigrams,
 )
+from biosemalign.knowledge.lexicon.licensing import require_license_environment
 from biosemalign.knowledge.providers.lexicon import LexiconHit, LexiconStore
 from biosemalign.schemas.base import BioSemAlignModel
+from biosemalign.settings import Settings, get_settings
 from biosemalign.util import stable_digest
 
 __all__ = [
@@ -163,15 +165,22 @@ def build_embedding_index(
     *,
     name: str,
     overwrite: bool = False,
+    settings: Settings | None = None,
 ) -> EmbeddingManifest:
-    """Encode every name of a verified bundle into a new embedding index."""
+    """Encode every name of a verified bundle into a new embedding index.
+
+    A bundle holding a restricted vocabulary is encoded only in a restricted
+    deployment environment, as it is opened only there.
+    """
     duckdb = require_duckdb()
     directory = Path(bundle)
     # Opened only to verify the bundle; DuckDB allows one configuration per file
     # in a process, so it is closed before the names are streamed.
     store = LexiconStore(directory)
     bundle_sha256, index_file = store.bundle_sha256, store.manifest.index_file
+    lexicon_manifest = store.manifest
     store.close()
+    require_license_environment(lexicon_manifest, settings or get_settings())
     index_path, manifest_path = _paths(directory, name)
     if manifest_path.exists() and not overwrite:
         raise LexiconError(f"embedding index {name!r} already exists; pass overwrite to replace it")

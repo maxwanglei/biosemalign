@@ -1,4 +1,11 @@
-"""Hierarchy expander operator (`hierarchy`, §5.4, §5.6, WP6)."""
+"""Hierarchy expander operator (`hierarchy`, §5.4, §5.6, WP6, WP9).
+
+Walks terminology relationships downward from each anchor, and optionally
+upward and to siblings. With ``group_classes`` it also climbs from each
+anchor to the nearest ancestor of a group class (a MedDRA HLT, a ToyDisease
+Group) and collects that group's descendants: "expand to the HLT, then take
+its PTs" for any terminology.
+"""
 
 from __future__ import annotations
 
@@ -30,13 +37,16 @@ class _HierarchyOptions(BioSemAlignModel):
     include_siblings: bool = False
     level: str | None = None
     classes: list[str] | None = None
+    group_classes: list[str] | None = None
+    group_predicates: list[str] | None = None
+    group_max_hops: int = Field(default=1, ge=1, le=8)
 
 
 class HierarchyExpander:
     """Walk terminology relationships downward (and optionally upward/siblings) from anchors."""
 
     op_id = "hierarchy"
-    version = "0.1.0"
+    version = "0.2.0"
     uses_model = False
 
     def __init__(
@@ -49,6 +59,9 @@ class HierarchyExpander:
         include_siblings: bool = False,
         level: str | None = None,
         classes: Sequence[str] | None = None,
+        group_classes: Sequence[str] | None = None,
+        group_predicates: Sequence[str] | None = None,
+        group_max_hops: int = 1,
     ) -> None:
         self.knowledge = knowledge
         self.profile = profile
@@ -58,6 +71,9 @@ class HierarchyExpander:
         self.include_siblings = include_siblings
         self.level = level
         self.classes = list(classes) if classes is not None else None
+        self.group_classes = list(group_classes) if group_classes is not None else None
+        self.group_predicates = list(group_predicates) if group_predicates is not None else None
+        self.group_max_hops = group_max_hops
 
     @property
     def options(self) -> dict[str, Any]:
@@ -70,7 +86,17 @@ class HierarchyExpander:
             opts["level"] = self.level
         if self.classes is not None:
             opts["classes"] = list(self.classes)
+        # Group options appear only when set, so earlier provenance is unchanged.
+        if self.group_classes is not None:
+            opts["group_classes"] = list(self.group_classes)
+            opts["group_predicates"] = self._group_predicates()
+            opts["group_max_hops"] = self.group_max_hops
         return opts
+
+    def _group_predicates(self) -> list[str]:
+        return list(
+            self.group_predicates if self.group_predicates is not None else self.spec.subsumption
+        )
 
     def expand(
         self, sau: SemanticAlignmentUnit, anchors: Sequence[CandidateConcept]
@@ -124,6 +150,20 @@ class HierarchyExpander:
             out_members=members,
         )
 
+        # 1b. Group walk: climb to the nearest group concepts, then walk down.
+        if not truncated and self.group_classes:
+            truncated = self._group_walk(
+                store=store,
+                anchors=anchors,
+                anchor_codes=anchor_codes,
+                walk_predicates=walk_predicates,
+                query=query,
+                limit=limit,
+                allowed_classes=allowed_classes,
+                seen_keys=seen_keys,
+                out_members=members,
+            )
+
         # 2. Optional ancestor walk (outgoing edges along subsumption + level.via).
         if not truncated and self.include_ancestors:
             truncated = self._bfs_walk(
@@ -160,6 +200,91 @@ class HierarchyExpander:
             truncated=truncated,
         )
 
+    def _group_walk(
+        self,
+        *,
+        store: LexiconStore,
+        anchors: Sequence[CandidateConcept],
+        anchor_codes: Sequence[QualifiedCode],
+        walk_predicates: list[str],
+        query: str,
+        limit: int,
+        allowed_classes: set[str] | None,
+        seen_keys: set[tuple[str, str]],
+        out_members: list[ExpansionMember],
+    ) -> bool:
+        """Climb to the nearest ancestors of a group class, then collect their descendants.
+
+        Climbing stops at the first group concepts found on each anchor's
+        way up (at most ``group_max_hops`` hops). The walk back down follows
+        the climbing predicates and the level's walk predicates; each
+        member's path records the climb and the descent.
+        """
+        group_classes = {self.spec.canonical_class(c) or c for c in self.group_classes or ()}
+        climb = _permitted_predicates(self._group_predicates(), self.profile)
+        if not climb:
+            return False
+        down = list(dict.fromkeys([*walk_predicates, *climb]))
+        groups: list[tuple[QualifiedCode, QualifiedCode, list[ExpansionStep]]] = []
+        seen_groups: set[tuple[str, str]] = set()
+        for root, anchor in zip(anchor_codes, anchors, strict=True):
+            frontier: list[tuple[QualifiedCode, list[ExpansionStep]]] = [(root, [])]
+            visited = {(anchor.vocabulary.casefold(), anchor.candidate_id)}
+            for _ in range(self.group_max_hops):
+                next_frontier: list[tuple[QualifiedCode, list[ExpansionStep]]] = []
+                found = False
+                for current, path in frontier:
+                    for edge in store.relationships(
+                        current.vocabulary, [current.concept_code], climb
+                    ):
+                        key = (edge.object_vocabulary.casefold(), edge.object_code)
+                        if key in visited:
+                            continue
+                        visited.add(key)
+                        row = store.concepts(edge.object_vocabulary, [edge.object_code]).get(
+                            edge.object_code
+                        )
+                        if row is None:
+                            continue
+                        parent = QualifiedCode(
+                            vocabulary=edge.object_vocabulary,
+                            concept_code=edge.object_code,
+                            label=row.concept_name,
+                        )
+                        step = ExpansionStep(
+                            from_code=current,
+                            predicate=edge.predicate,
+                            direction="outgoing",
+                            to_code=parent,
+                        )
+                        if self.spec.canonical_class(row.concept_class) in group_classes:
+                            found = True
+                            if key not in seen_groups:
+                                seen_groups.add(key)
+                                groups.append((root, parent, [*path, step]))
+                        else:
+                            next_frontier.append((parent, [*path, step]))
+                if found or not next_frontier:
+                    break
+                frontier = next_frontier
+        for root, group, climb_path in groups:
+            truncated = self._bfs_walk(
+                store=store,
+                anchors=[],
+                anchor_codes=[],
+                predicates=down,
+                direction="incoming",
+                query=query,
+                limit=limit,
+                allowed_classes=allowed_classes,
+                seen_keys=seen_keys,
+                out_members=out_members,
+                starts=[(root, group, len(climb_path), climb_path)],
+            )
+            if truncated:
+                return True
+        return False
+
     def _bfs_walk(
         self,
         *,
@@ -173,18 +298,24 @@ class HierarchyExpander:
         allowed_classes: set[str] | None,
         seen_keys: set[tuple[str, str]],
         out_members: list[ExpansionMember],
+        starts: Sequence[tuple[QualifiedCode, QualifiedCode, int, list[ExpansionStep]]] = (),
     ) -> bool:
-        # Queue elements: (root_anchor_code, current_code, depth, path_steps)
-        queue: deque[tuple[QualifiedCode, QualifiedCode, int, list[ExpansionStep]]] = deque(
-            (ac, ac, 0, []) for ac, _ in zip(anchor_codes, anchors, strict=True)
+        # Queue elements: (root_anchor_code, current_code, depth, path_steps, base).
+        # ``starts`` begins the walk part-way along a path, as the group walk
+        # does; ``max_depth`` bounds the hops walked from there (depth - base).
+        queue: deque[tuple[QualifiedCode, QualifiedCode, int, list[ExpansionStep], int]] = deque(
+            [
+                *((ac, ac, 0, [], 0) for ac, _ in zip(anchor_codes, anchors, strict=True)),
+                *((root, at, depth, path, depth) for root, at, depth, path in starts),
+            ]
         )
         visited_bfs: set[tuple[str, str]] = {
             (c.vocabulary.casefold(), c.candidate_id) for c in anchors
-        }
+        } | {(start[1].vocabulary.casefold(), start[1].concept_code) for start in starts}
 
         while queue:
-            root_anchor, current, depth, path = queue.popleft()
-            if depth >= self.max_depth:
+            root_anchor, current, depth, path, base = queue.popleft()
+            if depth - base >= self.max_depth:
                 continue
             if direction == "incoming":
                 edges = store.incoming_relationships(
@@ -237,7 +368,7 @@ class HierarchyExpander:
                         to_code=next_qc,
                     )
                     new_path = [*path, step]
-                    queue.append((root_anchor, next_qc, depth + 1, new_path))
+                    queue.append((root_anchor, next_qc, depth + 1, new_path, base))
 
                     cand_key = (cand.vocabulary.casefold(), cand.candidate_id)
                     if cand_key in seen_keys:
@@ -385,6 +516,9 @@ def hierarchy_expander_factory(context: OpContext, options: Mapping[str, Any]) -
         include_siblings=parsed.include_siblings,
         level=parsed.level,
         classes=parsed.classes,
+        group_classes=parsed.group_classes,
+        group_predicates=parsed.group_predicates,
+        group_max_hops=parsed.group_max_hops,
     )
 
 

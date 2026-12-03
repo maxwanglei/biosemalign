@@ -1,0 +1,52 @@
+# Arm 1 of the MedDRA concept-set ablation: the deterministic HLT baseline.
+#
+# The idea is coded to PTs by exact lookup (an LLT name finds its PT). Each
+# PT anchor climbs to its HLTs, and every PT under those HLTs joins the set
+# as narrow. No model, no dense retrieval, no crosswalk.
+profile_schema: 2
+profile_name: meddra_arm1_hlt
+profile_version: "0.1.0"
+domain: meddra
+workflow: phenotyping
+description: >-
+  MedDRA PT concept set by exact coding and HLT grouping (Arm 1 baseline).
+
+task:
+  operation: disease_phenotyping
+  mapping_intent: concept_set_curation
+
+target:
+  terminology: MedDRA
+  spec: meddra
+  level: PT
+
+context:
+  fields:
+    - {name: indication, kind: context, use: [], blinded: true}
+    - {name: drug_role, kind: context, use: [], blinded: true}
+
+knowledge:
+  resources: [MedDRA]
+  allowed_relationships: [is_a_primary, is_a_secondary, is_a, primary_soc, secondary_soc]
+
+limits:
+  members: 2000
+
+tiers:
+  - name: phenotype
+    match:
+      - op: exact
+        options: {vocabularies: [MedDRA]}
+    expand:
+      - op: hierarchy
+        options:
+          classes: [PT]
+          group_classes: [HLT]
+          group_predicates: [is_a_primary, is_a_secondary]
+          group_max_hops: 1
+    select:
+      op: hierarchy
+      options:
+        group_classes: [HLT]
+        group_scope: narrow
+        member_classes: [PT]

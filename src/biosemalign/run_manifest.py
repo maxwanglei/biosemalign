@@ -193,6 +193,21 @@ def merge_resource_provenance(
     return sorted(merged.values(), key=lambda item: item.resource_name)
 
 
+def _resource_endpoints(pipeline: BioSemAlign, *, phenotyping: bool) -> dict[str, str]:
+    """Remote endpoints the run could reach.
+
+    Mapping and coding manifests have always recorded the RxNav endpoint. A
+    phenotyping manifest records it only when the profile uses RxNorm and no
+    lexicon bundle serves it, so a bundle-only run lists no endpoint at all.
+    """
+    if not phenotyping:
+        return {"RxNorm": pipeline.settings.rxnav_base_url}
+    resources = pipeline.profile.knowledge.resources
+    if "RxNorm" in resources and not pipeline.knowledge.serves_locally("RxNorm"):
+        return {"RxNorm": pipeline.settings.rxnav_base_url}
+    return {}
+
+
 def build_run_manifest(
     *,
     pipeline: BioSemAlign,
@@ -248,12 +263,22 @@ def build_run_manifest(
         registry_sha256=stable_digest(registry_payload),
         settings_sha256=effective_settings_sha256(pipeline.settings),
         identifier_hmac_key_fingerprint=(pipeline.settings.identifier_hmac_key_fingerprint),
-        resource_endpoints={"RxNorm": pipeline.settings.rxnav_base_url},
+        resource_endpoints=_resource_endpoints(
+            pipeline, phenotyping=phenotyping_runner is not None
+        ),
         resources=resource_snapshot,
         cache_snapshot_sha256=cache_snapshot_sha256(pipeline.settings.cache_dir),
         adjudicator_version=getattr(resolver, "version", None),
-        validation_rules_version=pipeline.validator.version,
-        routing_policy_version=pipeline.decision_router.version,
+        validation_rules_version=(
+            phenotyping_runner.rules_version
+            if phenotyping_runner is not None
+            else pipeline.validator.version
+        ),
+        routing_policy_version=(
+            phenotyping_runner.rules_version
+            if phenotyping_runner is not None
+            else pipeline.decision_router.version
+        ),
         model=model,
         workflow=workflow_prov,
         tier_timings=kernel.tier_timings() if kernel is not None else {},

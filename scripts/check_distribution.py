@@ -16,6 +16,9 @@ WHEEL_REQUIRED = {
     "biosemalign/modules/prompts/choose_candidate.txt",
     "biosemalign/resources/registry.yaml",
     "biosemalign/domains/drug/specs/rxnorm.yaml",
+    "biosemalign/domains/meddra/specs/meddra.yaml",
+    "biosemalign/domains/meddra/fields.yaml",
+    "biosemalign/domains/meddra/profiles/meddra_arm1_hlt.yaml",
 }
 SDIST_REQUIRED = {
     "pyproject.toml",
@@ -32,6 +35,9 @@ SDIST_REQUIRED = {
     "src/biosemalign/modules/prompts/choose_candidate.txt",
     "src/biosemalign/resources/registry.yaml",
     "src/biosemalign/domains/drug/specs/rxnorm.yaml",
+    "src/biosemalign/domains/meddra/specs/meddra.yaml",
+    "src/biosemalign/domains/meddra/fields.yaml",
+    "src/biosemalign/domains/meddra/profiles/meddra_arm1_hlt.yaml",
 }
 FORBIDDEN_COMPONENTS = {
     ".biosemalign_cache",
@@ -40,7 +46,8 @@ FORBIDDEN_COMPONENTS = {
     "raw_terminology",
     "restricted",
 }
-FORBIDDEN_SUFFIXES = {".db", ".parquet", ".sqlite", ".sqlite3"}
+# ``.asc`` is the MedDRA ASCII release format: licensed content, never shipped.
+FORBIDDEN_SUFFIXES = {".asc", ".db", ".parquet", ".sqlite", ".sqlite3"}
 
 
 def _archive_names(path: Path) -> set[str]:

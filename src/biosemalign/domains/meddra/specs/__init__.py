@@ -1,0 +1,1 @@
+"""MedDRA target specification."""

@@ -26,7 +26,7 @@ from biosemalign.schemas.decision import (
     ValidationFinding,
     ValidationResult,
 )
-from biosemalign.schemas.evaluation import GoldMapping
+from biosemalign.schemas.evaluation import GoldConceptSet, GoldMapping, GoldSetMember
 from biosemalign.schemas.expansion import (
     ExpansionMember,
     ExpansionSet,
@@ -90,6 +90,7 @@ ROOT_CONTRACTS: tuple[type[VersionedModel], ...] = (
     ReviewDecision,
     Provenance,
     GoldMapping,
+    GoldConceptSet,
 )
 
 __all__ = [
@@ -121,7 +122,9 @@ __all__ = [
     "ExpansionSet",
     "ExpansionStep",
     "ExtensibleModel",
+    "GoldConceptSet",
     "GoldMapping",
+    "GoldSetMember",
     "KnowledgeConflict",
     "KnowledgePackage",
     "KnowledgeStatement",

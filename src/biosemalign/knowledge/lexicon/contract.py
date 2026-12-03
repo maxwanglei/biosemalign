@@ -1,4 +1,4 @@
-"""The local lexicon contract (v0.2).
+"""The local lexicon contract (1.1).
 
 BioSemAlign bundles no terminology. A client compiles the vocabularies it is
 licensed to use into a *lexicon bundle*: a read-only DuckDB index plus a
@@ -14,10 +14,17 @@ engine-defined contract:
     aggregators such as UMLS, whose preferred names come from other sources).
 ``synonyms``
     ``vocabulary_id``, ``concept_code``, ``synonym``; optional
-    ``synonym_type`` and ``source``. ``source`` names the authority that
-    asserted the name — for a UMLS atom, its source vocabulary — and defaults
-    to the concept's own vocabulary. Concordance counts sources, not
-    vocabularies, so a redistributed name is never counted twice.
+    ``synonym_type``, ``source`` and ``source_code``. ``source`` names the
+    authority that asserted the name — for a UMLS atom, its source vocabulary —
+    and defaults to the concept's own vocabulary. Concordance counts sources,
+    not vocabularies, so a redistributed name is never counted twice.
+    ``source_code`` is the source's own identifier for the name, such as a
+    MedDRA lowest-level-term code; it is reported as the matched atom.
+    Synonyms typed ``broad``, ``narrow`` or ``related`` (as OBO ontologies
+    type them) name a different concept, so exact lookup and bulk coding
+    skip them; ranked retrieval still finds them. When one name is listed
+    under several types, the strongest in :data:`SYNONYM_TYPE_PRECEDENCE`
+    is kept.
 ``relationships``
     ``vocabulary_id_1``, ``concept_code_1``, ``predicate``,
     ``vocabulary_id_2``, ``concept_code_2``; optional ``assertion_source``
@@ -33,36 +40,47 @@ engine-defined contract:
     one row per key. Every concept also carries its own identity
     (``key_type`` = its vocabulary, ``key_value`` = its code) implicitly.
 
+``definitions`` (added in 1.1)
+    ``vocabulary_id``, ``concept_code``, ``definition``; optional ``source``
+    (defaults to the concept's vocabulary).
+
 Each table may be Parquet, CSV, or TSV. A declaration lists every vocabulary
 with its release and licence, and canonical names for synonym sources.
+Bundles built under contract 1.0 have no ``definitions`` table and no
+``source_code`` column; they still open.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
+from biosemalign.exceptions import LexiconError
 from biosemalign.schemas.base import BioSemAlignModel
 from biosemalign.util import stable_digest
 
 __all__ = [
     "INDEX_FILE",
+    "INEXACT_SYNONYM_TYPES",
     "LEXICON_CONTRACT_VERSION",
     "MANIFEST_FILE",
     "NORMALIZER_VERSION",
     "RANKED_INDEXES",
+    "RESTRICTED_ENVIRONMENTS",
+    "SYNONYM_TYPE_PRECEDENCE",
     "TABLES",
     "LexiconDeclaration",
     "LexiconManifest",
     "TableSpec",
     "VocabularyDeclaration",
     "family_of",
+    "merge_declarations",
 ]
 
-LEXICON_CONTRACT_VERSION = "1.0"
+LEXICON_CONTRACT_VERSION = "1.1"
 
 #: Version of ``util.normalize_text``, ``util.tokenize``, and the trigram
 #: scheme as used for indexing. A bundle indexed under a different version
@@ -75,6 +93,28 @@ RANKED_INDEXES = ("bm25", "trigram")
 
 MANIFEST_FILE = "manifest.json"
 INDEX_FILE = "lexicon.duckdb"
+
+#: Synonym types that name a broader, narrower or merely related concept. They
+#: are kept for ranked retrieval and review, never for exact matching.
+INEXACT_SYNONYM_TYPES: tuple[str, ...] = ("broad", "narrow", "related")
+
+#: When one name of a concept is listed under several types by one source, the
+#: first type here wins. Any other type ranks after ``synonym`` (alphabetically
+#: among themselves), and a missing type ranks with them.
+SYNONYM_TYPE_PRECEDENCE: tuple[str, ...] = (
+    "preferred",
+    "exact",
+    "synonym",
+    "llt",
+    "llt_noncurrent",
+    "related",
+    "narrow",
+    "broad",
+)
+
+#: Deployment environments where a vocabulary declared ``restricted`` may be
+#: opened, imported or embedded.
+RESTRICTED_ENVIRONMENTS: tuple[str, ...] = ("institutional_server", "hpc", "restricted_enclave")
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,7 +150,7 @@ TABLES: dict[str, TableSpec] = {
         TableSpec(
             "synonyms",
             required=("vocabulary_id", "concept_code", "synonym"),
-            optional=("synonym_type", "source"),
+            optional=("synonym_type", "source", "source_code"),
         ),
         TableSpec(
             "relationships",
@@ -128,6 +168,11 @@ TABLES: dict[str, TableSpec] = {
             required=("vocabulary_id", "concept_code", "key_type", "key_value"),
             optional=("assertion_source",),
         ),
+        TableSpec(
+            "definitions",
+            required=("vocabulary_id", "concept_code", "definition"),
+            optional=("source",),
+        ),
     )
 }
 
@@ -142,6 +187,16 @@ class VocabularyDeclaration(BioSemAlignModel):
         description="Licence class, recorded so outputs can be checked before redistribution.",
     )
     description: str | None = None
+    license_class: Literal["open", "restricted"] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description=(
+            "Whether the content may leave a restricted environment. A bundle holding a "
+            "'restricted' vocabulary opens only when the deployment environment is "
+            "institutional_server, hpc or restricted_enclave. Left out of the manifest when "
+            "unset, so earlier bundle digests are unchanged."
+        ),
+    )
 
 
 class LexiconDeclaration(BioSemAlignModel):
@@ -228,6 +283,48 @@ class LexiconManifest(BioSemAlignModel):
     def family(self, vocabulary_id: str) -> tuple[str, ...]:
         """The vocabulary and every vocabulary its relationships may cross into."""
         return family_of(vocabulary_id, self.relationship_families)
+
+
+def merge_declarations(declarations: list[LexiconDeclaration]) -> LexiconDeclaration:
+    """One declaration covering several, for a bundle built from several sources.
+
+    A vocabulary may appear in more than one declaration only if it is
+    declared identically each time; a source alias likewise.
+    """
+    if not declarations:
+        raise LexiconError("merge needs at least one lexicon declaration")
+    if len(declarations) == 1:
+        return declarations[0]
+    vocabularies: dict[str, VocabularyDeclaration] = {}
+    aliases: dict[str, str] = {}
+    families: list[list[str]] = []
+    for declaration in declarations:
+        for vocabulary in declaration.vocabularies:
+            key = vocabulary.vocabulary_id.casefold()
+            existing = vocabularies.get(key)
+            if existing is None:
+                vocabularies[key] = vocabulary
+            elif existing != vocabulary:
+                raise LexiconError(
+                    f"vocabulary {vocabulary.vocabulary_id!r} is declared differently in two "
+                    "declarations"
+                )
+        for raw, canonical in declaration.source_aliases.items():
+            if aliases.setdefault(raw, canonical) != canonical:
+                raise LexiconError(
+                    f"source alias {raw!r} maps to both {aliases[raw]!r} and {canonical!r}"
+                )
+        families.extend(
+            list(family) for family in declaration.relationship_families if family not in families
+        )
+    try:
+        return LexiconDeclaration(
+            vocabularies=list(vocabularies.values()),
+            source_aliases=dict(sorted(aliases.items())),
+            relationship_families=families,
+        )
+    except ValueError as exc:
+        raise LexiconError(f"merged lexicon declarations are inconsistent: {exc}") from exc
 
 
 def family_of(vocabulary_id: str, families: list[list[str]]) -> tuple[str, ...]:

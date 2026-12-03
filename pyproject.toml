@@ -33,7 +33,7 @@ classifiers = [
 # Core dependencies are deliberately thin so the base install stays portable to
 # HPC and secure research environments. Anything heavy lives behind an extra.
 dependencies = [
-    "pydantic>=2.7",
+    "pydantic>=2.12",
     "pydantic-settings>=2.2",
     "httpx>=0.27",
     "tenacity>=8.2",

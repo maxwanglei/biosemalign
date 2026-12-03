@@ -257,6 +257,30 @@ routing re-run on every reuse, and provenance names the run that first resolved 
 manifest records memo hits and per-tier attempts, resolutions, and time; times stay out of artifacts
 so that artifacts reproduce.
 
+### MedDRA concept sets and set evaluation (WP9, in development)
+
+The `meddra` pack builds a MedDRA bundle from the subscriber's own MSSO ASCII release, in an
+institutional server, HPC system or restricted enclave only; it ships no MedDRA content. Each
+LLT becomes a synonym of its PT, and the primary/secondary axis is kept in the predicate
+(`is_a_primary`, `is_a_secondary`). SMQ files are never imported: they serve only as gold sets.
+
+```bash
+export BIOSEMALIGN_DEPLOYMENT_ENVIRONMENT=hpc
+biosemalign lexicon import meddra --source MedDRA_29_1_English.zip --output meddra_tables/
+biosemalign lexicon build --source meddra_tables/ --declaration meddra_tables/vocabularies.yaml \
+  --output meddra_bundle/
+# Arm 1 baseline: exact coding, then every PT under the anchor PTs' HLTs
+biosemalign phenotype propose -p meddra_arm1_hlt -t "thyroid cancer" -o arm1.json --manifest arm1.manifest.json
+biosemalign gold import meddra_smq --source MedDRA_29_1_English.zip --opt smq="<SMQ name or code>" -o smq.json
+biosemalign evaluate-set --gold smq.json -a arm1.json --bundle
+biosemalign phenotype pool -a arm1.json --key "$POOL_KEY" -o pool.csv   # blinded rater sheet
+biosemalign evaluate-agreement rater_a.csv rater_b.csv                   # Cohen's kappa
+```
+
+Lexicon contract 1.1 adds optional definitions, synonym source codes, and a `license_class` per
+vocabulary; a bundle holding a `restricted` vocabulary opens only in a restricted deployment.
+Contract 1.0 bundles still open.
+
 ----
 
 ### Environment
@@ -276,6 +300,7 @@ so that artifacts reproduce.
 | `BIOSEMALIGN_UMLS_API_KEY` | UMLS licence key (v0.2) |
 | `BIOSEMALIGN_LEXICON_PATH` | Local lexicon bundle directory; its vocabularies take precedence over remote providers |
 | `BIOSEMALIGN_LEXICON_SHA256` | Pinned bundle digest (printed by `lexicon build`); required in FROZEN mode |
+| `BIOSEMALIGN_MEDDRA_ID`, `BIOSEMALIGN_MEDDRA_API_KEY` | MedDRA subscription ID and API key, for `lexicon fetch meddra` only |
 
 Credentials come from the environment only, never from profile YAML — profiles are committed and
 shared between projects.
