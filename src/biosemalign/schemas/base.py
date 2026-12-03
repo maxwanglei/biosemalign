@@ -33,7 +33,7 @@ __all__ = [
     "deep_freeze",
 ]
 
-SCHEMA_VERSION = "0.4.0"
+SCHEMA_VERSION = "0.5.0"
 """Version of the core data contracts.
 
 Bump the minor component when a field is added, the major component when a

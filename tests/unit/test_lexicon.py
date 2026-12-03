@@ -1086,3 +1086,484 @@ def test_unreadable_declarations_are_reported_cleanly(tmp_path: Path) -> None:
         ],
     )
     assert result.exit_code == 2 and "cannot read lexicon declaration" in result.output
+
+
+# -- contract 1.1: typed xrefs and key metadata ------------------------------
+
+
+def test_builder_accepts_contract_1_1_columns_and_validates_xref_metadata(
+    built: tuple[Path, Path, LexiconManifest], tmp_path: Path
+) -> None:
+    import duckdb
+
+    _, _, baseline = built
+    base = source_rows()
+    concepts = [{**row, "domain": "Drug", "standard_concept": "S"} for row in base["concepts"]]
+    synonyms = [{**row, "language": "en"} for row in base["synonyms"]]
+    relationships = [{**row, "qualifier": "q1"} for row in base["relationships"]]
+    relationships.append({**base["relationships"][0], "qualifier": "q2"})
+    xrefs = [
+        {**row, "mapping_type": "exact_1to1" if idx == 0 else "", "cardinality": "1:1"}
+        for idx, row in enumerate(base["xrefs"])
+    ]
+    bundle, manifest = build_bundle(
+        tmp_path / "v11",
+        concepts=concepts,
+        synonyms=synonyms,
+        relationships=relationships,
+        xrefs=xrefs,
+    )
+    assert manifest.contract_version == "1.1"
+    assert manifest.row_counts["relationships"] == baseline.row_counts["relationships"]
+
+    con = duckdb.connect(str(bundle / manifest.index_file), read_only=True)
+    try:
+        xref_columns = [row[0] for row in con.execute("DESCRIBE xrefs").fetchall()]
+        assert {"mapping_type", "cardinality"} <= set(xref_columns)
+    finally:
+        con.close()
+
+    with pytest.raises(LexiconError, match=r"xrefs\.mapping_type"):
+        build_bundle(
+            tmp_path / "bad_mt",
+            xrefs=[{**base["xrefs"][0], "mapping_type": "bogus_type", "cardinality": ""}],
+        )
+    with pytest.raises(LexiconError, match=r"xrefs\.cardinality"):
+        build_bundle(
+            tmp_path / "bad_card",
+            xrefs=[{**base["xrefs"][0], "mapping_type": "exact_1to1", "cardinality": "2:2"}],
+        )
+
+
+def test_non_identity_xrefs_do_not_establish_equivalence(tmp_path: Path) -> None:
+    base_xrefs = [{**row, "mapping_type": ""} for row in source_rows()["xrefs"]]
+    for mapping_type in (
+        "classification_code",
+        "umls_cui_member",
+        "related_registry",
+        "omop_maps_to",
+        "self_standard",
+    ):
+        root = tmp_path / f"typed_{mapping_type}"
+        bundle, manifest = build_bundle(
+            root,
+            xrefs=[
+                *base_xrefs,
+                {
+                    "vocabulary_id": "MeSH",
+                    "concept_code": "D-OTHER",
+                    "key_type": "UNII",
+                    "key_value": "SHARED-KEY",
+                    "mapping_type": mapping_type,
+                },
+                {
+                    "vocabulary_id": "RxNorm",
+                    "concept_code": "8001",
+                    "key_type": "UNII",
+                    "key_value": "SHARED-KEY",
+                    "mapping_type": mapping_type,
+                },
+            ],
+        )
+        opened = LexiconStore(bundle, expected_sha256=manifest.bundle_sha256)
+        try:
+            keys = opened.keys([("MeSH", "D-OTHER"), ("RxNorm", "8001")])
+            assert keys == {
+                ("MeSH", "D-OTHER"): {("MeSH", "D-OTHER")},
+                ("RxNorm", "8001"): {("RxNorm", "8001")},
+            }
+        finally:
+            opened.close()
+        with lexicon_pipeline(
+            root / "run", bundle, manifest, profile=concordance_profile()
+        ) as cascade:
+            sau = cascade.build_sau(cascade.make_request(COLLISION))[0]
+            package = cascade.build_package(sau)
+            assert package.concordance is not None
+            assert package.concordance.state is ConcordanceState.CROSS_VOCAB_COLLISION
+
+    untyped_root = tmp_path / "untyped"
+    bundle, manifest = build_bundle(
+        untyped_root,
+        xrefs=[
+            *base_xrefs,
+            {
+                "vocabulary_id": "MeSH",
+                "concept_code": "D-OTHER",
+                "key_type": "UNII",
+                "key_value": "SHARED-KEY",
+                "mapping_type": "",
+            },
+            {
+                "vocabulary_id": "RxNorm",
+                "concept_code": "8001",
+                "key_type": "UNII",
+                "key_value": "SHARED-KEY",
+                "mapping_type": "",
+            },
+        ],
+    )
+    opened = LexiconStore(bundle, expected_sha256=manifest.bundle_sha256)
+    try:
+        keys = opened.keys([("MeSH", "D-OTHER"), ("RxNorm", "8001")])
+        assert ("UNII", "SHARED-KEY") in keys[("MeSH", "D-OTHER")]
+        assert ("UNII", "SHARED-KEY") in keys[("RxNorm", "8001")]
+    finally:
+        opened.close()
+
+
+def test_self_id_key_type_aliases_and_identity_key_types(
+    built: tuple[Path, Path, LexiconManifest], tmp_path: Path
+) -> None:
+    import duckdb
+
+    _, _, untyped_manifest = built
+    assert untyped_manifest.key_type_aliases == {}
+    assert untyped_manifest.identity_key_types == []
+    assert untyped_manifest.default_equivalence_keys() == ["RxNorm", "UNII", "MeSH", "UMLS"]
+
+    base = source_rows()
+    concepts = [
+        *base["concepts"],
+        {
+            "vocabulary_id": "RxNorm",
+            "concept_code": "9999",
+            "concept_name": "AliasDrug",
+            "concept_class": "IN",
+            "status": "active",
+            "replaced_by": "",
+            "valid_start_date": "",
+            "valid_end_date": "",
+            "name_source": "",
+        },
+        {
+            "vocabulary_id": "MeSH",
+            "concept_code": "D-ALIAS",
+            "concept_name": "AliasDrug",
+            "concept_class": "descriptor",
+            "status": "active",
+            "replaced_by": "",
+            "valid_start_date": "",
+            "valid_end_date": "",
+            "name_source": "",
+        },
+        {
+            "vocabulary_id": "UMLS",
+            "concept_code": "C9999",
+            "concept_name": "AliasDrug",
+            "concept_class": "cui",
+            "status": "active",
+            "replaced_by": "",
+            "valid_start_date": "",
+            "valid_end_date": "",
+            "name_source": "MSH",
+        },
+        {
+            "vocabulary_id": "Drugs@FDA",
+            "concept_code": "NDA1-1",
+            "concept_name": "SharedDrug",
+            "concept_class": "product",
+            "status": "active",
+            "replaced_by": "",
+            "valid_start_date": "",
+            "valid_end_date": "",
+            "name_source": "",
+        },
+        {
+            "vocabulary_id": "OrangeBook",
+            "concept_code": "OB1-1",
+            "concept_name": "SharedDrug",
+            "concept_class": "product",
+            "status": "active",
+            "replaced_by": "",
+            "valid_start_date": "",
+            "valid_end_date": "",
+            "name_source": "",
+        },
+    ]
+    xrefs = (
+        [{**row, "mapping_type": "exact_1to1", "cardinality": "1:1"} for row in base["xrefs"]]
+        + [
+            {
+                "vocabulary_id": "UMLS",
+                "concept_code": code,
+                "key_type": "UMLS_CUI",
+                "key_value": code,
+                "mapping_type": "self_id",
+                "cardinality": "1:1",
+            }
+            for code in ("C-ALPHA", "C-BETA", "C9999")
+        ]
+        + [
+            {
+                "vocabulary_id": "UMLS",
+                "concept_code": "C9999",
+                "key_type": "RxNorm",
+                "key_value": "9999",
+                "mapping_type": "exact_1to1",
+                "cardinality": "1:1",
+            },
+            {
+                "vocabulary_id": "MeSH",
+                "concept_code": "D-ALIAS",
+                "key_type": "UMLS_CUI",
+                "key_value": "C9999",
+                "mapping_type": "source_asserted_xref",
+                "cardinality": "1:1",
+            },
+            {
+                "vocabulary_id": "Drugs@FDA",
+                "concept_code": "NDA1-1",
+                "key_type": "FDA_APPLICATION_PRODUCT",
+                "key_value": "APP-001-01",
+                "mapping_type": "self_id",
+                "cardinality": "1:1",
+            },
+            {
+                "vocabulary_id": "OrangeBook",
+                "concept_code": "OB1-1",
+                "key_type": "FDA_APPLICATION_PRODUCT",
+                "key_value": "APP-001-01",
+                "mapping_type": "self_id",
+                "cardinality": "1:1",
+            },
+            {
+                "vocabulary_id": "Drugs@FDA",
+                "concept_code": "NDA1-1",
+                "key_type": "FDA_APPLICATION",
+                "key_value": "APP-001",
+                "mapping_type": "source_asserted_xref",
+                "cardinality": "N:1",
+            },
+        ]
+    )
+    declaration = DECLARATION.model_copy(
+        update={
+            "vocabularies": [
+                *DECLARATION.vocabularies,
+                DECLARATION.vocabularies[0].model_copy(
+                    update={"vocabulary_id": "Drugs@FDA", "release": "fda-1"}
+                ),
+                DECLARATION.vocabularies[0].model_copy(
+                    update={"vocabulary_id": "OrangeBook", "release": "ob-1"}
+                ),
+            ]
+        }
+    )
+    source = write_sources(tmp_path / "source", concepts=concepts, xrefs=xrefs)
+    bundle = tmp_path / "bundle"
+    manifest = build_lexicon(source, bundle, declaration=declaration)
+
+    assert manifest.key_type_aliases == {"UMLS_CUI": "UMLS"}
+    assert manifest.identity_key_types == ["FDA_APPLICATION_PRODUCT"]
+    assert "FDA_APPLICATION" not in manifest.identity_key_types
+    assert manifest.default_equivalence_keys() == [
+        "RxNorm",
+        "UNII",
+        "MeSH",
+        "UMLS",
+        "Drugs@FDA",
+        "OrangeBook",
+        "FDA_APPLICATION_PRODUCT",
+    ]
+
+    con = duckdb.connect(str(bundle / manifest.index_file), read_only=True)
+    try:
+        assert (
+            con.execute("SELECT count(*) FROM xrefs WHERE key_type = 'UMLS_CUI'").fetchone()[0] == 0
+        )
+        assert con.execute(
+            "SELECT key_type, key_value FROM xrefs "
+            "WHERE vocabulary_id = 'MeSH' AND concept_code = 'D-ALIAS'"
+        ).fetchall() == [("UMLS", "C9999")]
+    finally:
+        con.close()
+
+    profile = lexicon_profile(
+        tiers=[
+            {
+                "name": "concordant",
+                "match": [
+                    {
+                        "op": "exact",
+                        "options": {
+                            "vocabularies": [
+                                "RxNorm",
+                                "UNII",
+                                "MeSH",
+                                "UMLS",
+                                "Drugs@FDA",
+                                "OrangeBook",
+                            ]
+                        },
+                    }
+                ],
+                "link": {"op": "standard", "options": {"concordance": True}},
+                "resolve": {"op": "concordant"},
+            }
+        ],
+        secondary_resources=["UNII", "MeSH", "UMLS", "Drugs@FDA", "OrangeBook"],
+    )
+    with lexicon_pipeline(tmp_path / "run", bundle, manifest, profile=profile) as pipe:
+        alias_pkg = pipe.build_package(pipe.build_sau(pipe.make_request("AliasDrug"))[0])
+        assert alias_pkg.concordance is not None
+        assert alias_pkg.concordance.state is ConcordanceState.MULTI_SOURCE_CONCORDANT
+        assert {
+            (m.vocabulary, m.concept_code) for m in alias_pkg.concordance.groups[0].members
+        } == {
+            ("MeSH", "D-ALIAS"),
+            ("RxNorm", "9999"),
+            ("UMLS", "C9999"),
+        }
+
+        shared_pkg = pipe.build_package(pipe.build_sau(pipe.make_request("SharedDrug"))[0])
+        assert shared_pkg.concordance is not None
+        assert shared_pkg.concordance.state is ConcordanceState.MULTI_SOURCE_CONCORDANT
+        assert {
+            (m.vocabulary, m.concept_code) for m in shared_pkg.concordance.groups[0].members
+        } == {("Drugs@FDA", "NDA1-1"), ("OrangeBook", "OB1-1")}
+
+
+def test_legacy_1_0_bundle_without_mapping_type_column_still_loads_and_groups(
+    tmp_path: Path,
+) -> None:
+    import duckdb
+
+    from biosemalign.knowledge.lexicon.build import file_sha256
+
+    bundle, manifest = build_bundle(tmp_path)
+    index_path = bundle / manifest.index_file
+    con = duckdb.connect(str(index_path))
+    try:
+        con.execute(
+            "CREATE TABLE xrefs_legacy AS SELECT vocabulary_id, concept_code, key_type, "
+            "key_value, assertion_source FROM xrefs"
+        )
+        con.execute("DROP TABLE xrefs")
+        con.execute("ALTER TABLE xrefs_legacy RENAME TO xrefs")
+        con.execute("CREATE INDEX xrefs_concept ON xrefs (vocabulary_id, concept_code)")
+        con.execute("CREATE INDEX xrefs_key ON xrefs (key_type, key_value)")
+        con.execute("CHECKPOINT")
+    finally:
+        con.close()
+
+    new_index_sha = file_sha256(index_path)
+    legacy_digest = bundle_digest(
+        contract_version="1.0",
+        normalizer_version=manifest.normalizer_version,
+        index_sha256=new_index_sha,
+        vocabularies=manifest.vocabularies,
+        source_aliases=manifest.source_aliases,
+        relationship_families=manifest.relationship_families,
+    )
+    payload = manifest.model_dump(mode="json")
+    payload["contract_version"] = "1.0"
+    payload["index_sha256"] = new_index_sha
+    payload["bundle_sha256"] = legacy_digest
+    (bundle / "manifest.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    opened = LexiconStore(bundle, expected_sha256=legacy_digest)
+    try:
+        assert ("RxNorm", "1001") in opened.keys([("UNII", "U-ALPHA")])[("UNII", "U-ALPHA")]
+    finally:
+        opened.close()
+
+    legacy_manifest = LexiconManifest.model_validate_json((bundle / "manifest.json").read_text())
+    with lexicon_pipeline(
+        tmp_path / "run", bundle, legacy_manifest, profile=concordance_profile()
+    ) as cascade:
+        artifact = cascade.align_artifact(cascade.make_request(CONCORDANT))
+        assert artifact.decision.concordance_state is ConcordanceState.MULTI_SOURCE_CONCORDANT
+
+
+def test_store_family_links_resolves_direct_and_hub_keys_and_ignores_non_identity(
+    tmp_path: Path,
+) -> None:
+    from tests.lexicon_support import AGREE_DIRECT, AGREE_HUB, agreement_rows
+
+    rows = agreement_rows()
+    rows["xrefs"].extend(
+        [
+            {
+                "vocabulary_id": "MeSH",
+                "concept_code": "D-AGREE-DIRECT",
+                "key_type": "RxNorm",
+                "key_value": "1002",
+                "mapping_type": "classification_code",
+            },
+            {
+                "vocabulary_id": "MeSH",
+                "concept_code": "D-AGREE-HUB",
+                "key_type": "UNII",
+                "key_value": "U-CLASS",
+                "mapping_type": "classification_code",
+            },
+            {
+                "vocabulary_id": "RxNorm",
+                "concept_code": "1002",
+                "key_type": "UNII",
+                "key_value": "U-CLASS",
+                "mapping_type": "classification_code",
+            },
+        ]
+    )
+    bundle, manifest = build_bundle(tmp_path, **rows)
+    opened = LexiconStore(bundle, expected_sha256=manifest.bundle_sha256)
+    try:
+        assert AGREE_DIRECT and AGREE_HUB
+        assert opened.family_links(
+            [("MeSH", "D-AGREE-DIRECT")],
+            family=["RxNorm"],
+            key_types=manifest.default_equivalence_keys(),
+        ) == {("RxNorm", "1101"): ("MeSH", "D-AGREE-DIRECT", "RxNorm", "1101")}
+
+        assert opened.family_links(
+            [("MeSH", "D-AGREE-HUB")],
+            family=["RxNorm"],
+            key_types=manifest.default_equivalence_keys(),
+        ) == {("RxNorm", "1102"): ("MeSH", "D-AGREE-HUB", "UNII", "U-AGREE-HUB")}
+
+        # Narrowing key_types disables hub linking while preserving direct RxNorm key linking
+        assert (
+            opened.family_links(
+                [("MeSH", "D-AGREE-HUB")],
+                family=["RxNorm"],
+                key_types=["RxNorm"],
+            )
+            == {}
+        )
+        assert opened.family_links(
+            [("MeSH", "D-AGREE-DIRECT")],
+            family=["RxNorm"],
+            key_types=["RxNorm"],
+        ) == {("RxNorm", "1101"): ("MeSH", "D-AGREE-DIRECT", "RxNorm", "1101")}
+    finally:
+        opened.close()
+
+
+def test_builder_reads_quoted_csv_fields_past_sniffer_sample_size(tmp_path: Path) -> None:
+    import duckdb
+
+    source = write_sources(tmp_path / "source")
+    header = (
+        "vocabulary_id_1,concept_code_1,predicate,vocabulary_id_2,"
+        "concept_code_2,assertion_source,qualifier\n"
+    )
+    filler = "RxNorm,1102,has_ingredient,RxNorm,1001,,\n" * 21_000
+    quoted = (
+        "RxNorm,1101,has_ingredient,RxNorm,1001,FDA GSRS JSON,"
+        '"TARGET->INHIBITOR, ""RECEPTOR"" DEGRADER"\n'
+    )
+    (source / "relationships.csv").write_text(header + filler + quoted, encoding="utf-8")
+
+    bundle = tmp_path / "bundle"
+    manifest = build_lexicon(source, bundle, declaration=DECLARATION, trigram_index=False)
+    assert manifest.row_counts["relationships"] == 2
+    con = duckdb.connect(str(bundle / manifest.index_file), read_only=True)
+    try:
+        assert con.execute(
+            "SELECT assertion_source FROM relationships "
+            "WHERE vocabulary_id_1 = 'RxNorm' AND concept_code_1 = '1101'"
+        ).fetchone() == ("FDA GSRS JSON",)
+    finally:
+        con.close()

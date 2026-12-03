@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 import threading
 from collections import Counter, OrderedDict
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -39,6 +39,7 @@ from biosemalign.knowledge.lexicon.contract import (
     MANIFEST_FILE,
     NORMALIZER_VERSION,
     LexiconManifest,
+    is_identity_mapping_type,
 )
 from biosemalign.logging import get_logger
 from biosemalign.schemas.decision import ConceptValidation
@@ -59,7 +60,7 @@ __all__ = [
     "LexiconStore",
 ]
 
-LEXICON_PROVIDER_VERSION = "0.1.0"
+LEXICON_PROVIDER_VERSION = "0.2.0"
 
 #: Synonyms carried on each candidate; enough for lexical features and review
 #: without copying every name a large vocabulary holds for a concept.
@@ -187,6 +188,7 @@ class LexiconStore:
         self._relationship_cache: OrderedDict[Any, Any] = OrderedDict()
         self._incoming_relationship_cache: OrderedDict[Any, Any] = OrderedDict()
         self._key_cache: OrderedDict[Any, Any] = OrderedDict()
+        self._key_holders_cache: OrderedDict[Any, Any] = OrderedDict()
         self._predicate_cache: OrderedDict[Any, Any] = OrderedDict()
         self._corpus_cache: OrderedDict[Any, Any] = OrderedDict()
         self._code_cache: OrderedDict[Any, Any] = OrderedDict()
@@ -204,9 +206,13 @@ class LexiconStore:
             int(key): str(source)
             for key, source in self._rows("SELECT source_key, source FROM sources")
         }
-        # Bundles built before relationships carried a source lack the column.
+        # Bundles built before relationships carried a source or xrefs carried
+        # mapping_type lack those columns.
         self._edge_source_column = any(
             row[0] == "assertion_source" for row in self._rows("DESCRIBE relationships")
+        )
+        self._xref_mapping_type_column = any(
+            row[0] == "mapping_type" for row in self._rows("DESCRIBE xrefs")
         )
         # Contract 1.0 bundles have neither definitions nor synonym source codes.
         self._synonym_source_code = any(
@@ -489,14 +495,7 @@ class LexiconStore:
         """
 
         def load() -> list[tuple[str, str]]:
-            found = {
-                (str(vocabulary), str(code))
-                for vocabulary, code in self._rows(
-                    "SELECT vocabulary_id, concept_code FROM xrefs "
-                    "WHERE key_type = ? AND key_value = ?",
-                    [key_type, key_value],
-                )
-            }
+            found = set(self._xref_holders(key_type, key_value))
             own = self.vocabulary_id(key_type)
             if own is not None and self.concepts(own, [key_value]):
                 found.add((own, key_value))
@@ -613,6 +612,16 @@ class LexiconStore:
         for vocabulary, code in sorted(set(members)):
 
             def load(vocabulary: str = vocabulary, code: str = code) -> list[tuple[str, str]]:
+                if self._xref_mapping_type_column:
+                    return [
+                        (str(key_type), str(key_value))
+                        for key_type, key_value, mapping_type in self._rows(
+                            "SELECT key_type, key_value, mapping_type FROM xrefs "
+                            "WHERE vocabulary_id = ? AND concept_code = ?",
+                            [vocabulary, code],
+                        )
+                        if is_identity_mapping_type(mapping_type)
+                    ]
                 return [
                     (str(key_type), str(key_value))
                     for key_type, key_value in self._rows(
@@ -625,6 +634,65 @@ class LexiconStore:
             xrefs = self._memoized(self._key_cache, (vocabulary, code), load)
             keys[(vocabulary, code)] = {(vocabulary, code), *xrefs}
         return keys
+
+    def _xref_holders(self, key_type: str, key_value: str) -> list[tuple[str, str]]:
+        """Concepts holding ``(key_type, key_value)`` as an identity xref."""
+
+        def load() -> list[tuple[str, str]]:
+            if self._xref_mapping_type_column:
+                return [
+                    (str(vocabulary_id), str(concept_code))
+                    for vocabulary_id, concept_code, mapping_type in self._rows(
+                        "SELECT vocabulary_id, concept_code, mapping_type FROM xrefs "
+                        "WHERE key_type = ? AND key_value = ?",
+                        [key_type, key_value],
+                    )
+                    if is_identity_mapping_type(mapping_type)
+                ]
+            return [
+                (str(vocabulary_id), str(concept_code))
+                for vocabulary_id, concept_code in self._rows(
+                    "SELECT vocabulary_id, concept_code FROM xrefs "
+                    "WHERE key_type = ? AND key_value = ?",
+                    [key_type, key_value],
+                )
+            ]
+
+        holders: list[tuple[str, str]] = self._memoized(
+            self._key_holders_cache, (key_type, key_value), load
+        )
+        return holders
+
+    def family_links(
+        self,
+        members: Iterable[tuple[str, str]],
+        *,
+        family: Sequence[str],
+        key_types: Collection[str],
+    ) -> dict[tuple[str, str], tuple[str, str, str, str]]:
+        """Target-family concepts reachable from ``members`` via permitted identity keys.
+
+        Returns ``{(family_vocab, family_code): (member_vocab, member_code, key_type, key_value)}``
+        sorted by target key, preserving first deterministic provenance per target.
+        Matches the direct + hub key logic of ``crosswalk.build_crosswalk``.
+        """
+        family_set = set(family)
+        allowed_keys = set(key_types)
+        outside = sorted({(v, c) for v, c in members if v not in family_set})
+        if not outside or not family_set or not allowed_keys:
+            return {}
+        member_keys = self.keys(outside)
+        reached: dict[tuple[str, str], tuple[str, str, str, str]] = {}
+        for mv, mc in outside:
+            for kt, kv in sorted(member_keys.get((mv, mc), ())):
+                if kt not in allowed_keys:
+                    continue
+                if kt in family_set and kv in self.concepts(kt, [kv]):
+                    reached.setdefault((kt, kv), (mv, mc, kt, kv))
+                for hv, hc in sorted(self._xref_holders(kt, kv)):
+                    if hv in family_set:
+                        reached.setdefault((hv, hc), (mv, mc, kt, kv))
+        return {k: reached[k] for k in sorted(reached)}
 
 
 class LexiconProvider:

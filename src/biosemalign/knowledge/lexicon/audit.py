@@ -67,7 +67,7 @@ def audit_bundle(
         store.close()
     if target_id is None:
         raise LexiconError(f"the bundle does not serve the target {target!r}")
-    served = [v.vocabulary_id for v in manifest.vocabularies]
+    default_keys = manifest.default_equivalence_keys()
     family = list(manifest.family(target_id))
     spec = load_target_spec(None, terminology=target_id)
     if spec.predicate(granularity) is None:
@@ -93,7 +93,7 @@ def audit_bundle(
             schema="lex",
             target=target_id,
             family=family,
-            equivalence_keys=list(equivalence_keys) if equivalence_keys else served,
+            equivalence_keys=list(equivalence_keys) if equivalence_keys else default_keys,
             ingredient_classes=spec.spellings(spec.terminal_classes(granularity)),
             predicate=spec.predicate(granularity) or "has_ingredient",
         )

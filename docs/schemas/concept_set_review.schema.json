@@ -1,0 +1,164 @@
+{
+  "$defs": {
+    "MemberReviewAction": {
+      "additionalProperties": false,
+      "description": "One human-reviewer action on a proposed or additional terminology code.",
+      "properties": {
+        "action": {
+          "enum": [
+            "include",
+            "exclude",
+            "add"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "concept_code": {
+          "minLength": 1,
+          "title": "Concept Code",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "relation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RelationshipType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "enum": [
+                "narrow",
+                "broad"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scope"
+        },
+        "vocabulary": {
+          "minLength": 1,
+          "title": "Vocabulary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "vocabulary",
+        "concept_code"
+      ],
+      "title": "MemberReviewAction",
+      "type": "object"
+    },
+    "RelationshipType": {
+      "description": "How the selected target concept relates to the source (§7.3).\n\nThe values below the divider are reserved for later phenotype and\ncross-species work and are rejected by the v0.1 FAERS profile.",
+      "enum": [
+        "EXACT",
+        "TARGET_BROADER_THAN_SOURCE",
+        "TARGET_NARROWER_THAN_SOURCE",
+        "CROSS_VOCABULARY_EQUIVALENT",
+        "COMPONENT_OF",
+        "MULTIPLE_COMPONENTS_REQUIRED",
+        "RELATED_NOT_EQUIVALENT",
+        "UNSUPPORTED_MAPPING",
+        "INSUFFICIENT_CONTEXT",
+        "POTENTIAL_CLINICAL_MANIFESTATION",
+        "MECHANISTICALLY_RELATED",
+        "CROSS_SPECIES_RELATED",
+        "SPECIES_SPECIFIC"
+      ],
+      "title": "RelationshipType",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Recorded human review approval/edits for a proposed :class:`ConceptSetArtifact` (G8).",
+  "properties": {
+    "actions": {
+      "items": {
+        "$ref": "#/$defs/MemberReviewAction"
+      },
+      "title": "Actions",
+      "type": "array"
+    },
+    "approved": {
+      "title": "Approved",
+      "type": "boolean"
+    },
+    "artifact_id": {
+      "minLength": 1,
+      "title": "Artifact Id",
+      "type": "string"
+    },
+    "extensions": {
+      "additionalProperties": true,
+      "description": "Project-specific fields. The core schema never interprets these; they travel with the record and are preserved in output.",
+      "title": "Extensions",
+      "type": "object"
+    },
+    "notes": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Notes"
+    },
+    "review_id": {
+      "minLength": 1,
+      "title": "Review Id",
+      "type": "string"
+    },
+    "reviewed_at": {
+      "format": "date-time",
+      "title": "Reviewed At",
+      "type": "string"
+    },
+    "reviewer": {
+      "minLength": 1,
+      "title": "Reviewer",
+      "type": "string"
+    },
+    "schema_version": {
+      "default": "0.5.0",
+      "description": "Version of the BioSemAlign core schema this record conforms to.",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "review_id",
+    "artifact_id",
+    "reviewer",
+    "approved"
+  ],
+  "title": "ConceptSetReview",
+  "type": "object",
+  "x-biosemalign-schema-version": "0.5.0"
+}

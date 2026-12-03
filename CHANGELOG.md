@@ -2,7 +2,7 @@
 
 ## Unreleased — WP9: MedDRA bundle, Arm 1 baseline, set evaluation
 
-Core schema `0.4.0`. Artifacts serialized under `0.2.0`, `0.3.0` and `0.4.0` still verify unchanged.
+Core schema `0.5.0`. Artifacts serialized under `0.2.0`, `0.3.0`, and `0.4.0` still verify unchanged.
 
 ### Added
 
@@ -20,6 +20,56 @@ Core schema `0.4.0`. Artifacts serialized under `0.2.0`, `0.3.0` and `0.4.0` sti
 - Synonym deduplication in `lexicon build` keeps the strongest synonym type by `SYNONYM_TYPE_PRECEDENCE` (previously the alphabetically first), so a lower-level term that repeats a preferred name no longer hides the preferred type.
 - `KnowledgeConfig.permits_step(predicate, direction)` in `biosemalign.profiles.schema` is now the single G2 step rule (a lexical step is checked only against `prohibited_relationships`; any other step goes through `permits()`). It replaces five inline copies in the phenotyping workflow, `BioSemAlign.expand_code()`, `verify_artifact`, the kernel's expansion tier, and `check_expander_contract`.
 - The pydantic floor is now `pydantic>=2.12`, the first release with field-level `exclude_if`.
+
+## Unreleased — Step 1 results and pass-on list
+
+### Added
+
+- Per-term `result` (`resolved`, `ambiguous`, `unlinked`, `uncoded`) and `result_pass` on `terms.parquet`, and `pass_on.parquet` listing every term that is not resolved (`biosemalign.workflows.coding.bulk`).
+- `CodingReport.by_result` and `CodingReport.resolved_by_pass`, also written to `coding_manifest.json` and `coding_report.md`.
+- `count_column` on `code_terms` and `--count-column` on `biosemalign code`, so a run fed from a previous run's `pass_on.parquet` keeps each string's record count.
+- Brand rule R3 (`biosemalign.domains.drug.tools.links`) reads the dictionary's own `brand_name_of` relationships when Athena is not supplied.
+
+### Changed
+
+- `CODER_VERSION` is `"0.3.0"`. `pass_on.parquet` replaces `uncoded.parquet`.
+- Cleaning passes of bulk coding run on `unlinked` and `uncoded` terms, not only on terms with no code; `ambiguous` and `resolved` terms are left alone. A term keeps the codes of every pass, each labelled with its `coding_pass`.
+- A term whose single code links to two different target sets is `ambiguous`.
+
+## Unreleased — Target agreement on cross-vocabulary collisions
+
+Core schema `0.5.0`. Artifacts serialized under `0.2.0`, `0.3.0`, and `0.4.0` verify unchanged via content-hash migration rules (`_FIELDS_ADDED_IN_0_5_0`).
+
+### Added
+
+- `EquivalenceGroup.linked` (`biosemalign.schemas.codes`) carrying target-family via concepts attached to colliding non-family equivalence groups, with model validation forbidding overlap with `group.members`; `decision.matched_codes` and flat `exact_matches` outputs continue to record `members` only.
+- `LexiconStore.family_links` (`biosemalign.knowledge.providers.lexicon`) resolving direct and hub target-family links for non-family members using ART-indexed identity xrefs (`xrefs_key`), in parity with `build_crosswalk`.
+- `group_targets` (`biosemalign.modules.link.targets`, re-exported from `biosemalign.modules.link`) computing per-group target concept sets (returning `None` for ambiguous groups and `frozenset()` for unlinked groups).
+- `target_agreement: bool = True` option on `ConcordantResolver` (`biosemalign.modules.resolve`), plus `progressive: bool = True` on `enrich_candidates`.
+- Backward-compatibility fixture `tests/golden/schema_0_4_0_records.jsonl` and regression coverage in `tests/unit/test_target_agreement.py`.
+
+### Changed
+
+- Bumped `SCHEMA_VERSION` to `"0.5.0"`, `StandardLinker.version` to `"0.3.0"`, and `ConcordantResolver.version` to `"0.4.0"`.
+- `StandardLinker` (`biosemalign.modules.link.standard`) links unlinked colliding groups into the target family on `CROSS_VOCAB_COLLISION` (attaching `RetrievalChannel.OFFICIAL_CROSSWALK` evidence, without progressive early stopping or adding `group.linked` to `members`), and `derive_link_set` treats `(*group.members, *group.linked)` as `via` concepts while keeping `group.members` alone as `source` concepts.
+- `ConcordantResolver` (`biosemalign.modules.resolve.concordant`) resolves `CROSS_VOCAB_COLLISION` when `target_agreement` is enabled and all groups unambiguously reach the exact same non-empty target concept set (checking `authority_sources` / multi-source threshold across the union of groups' sources and appending the agreed groups and targets to `proposal.rationale`).
+- `AlignmentArtifact` verification (`biosemalign.schemas.artifact`) requires every `group.linked` code to be absent from all matched `members`, present in `knowledge_package.candidates`, and backed by `OFFICIAL_CROSSWALK` evidence, and allows non-builtin `target_spec` link verification to route through `group.linked`.
+
+## Unreleased — Lexicon contract 1.1 and typed xrefs
+
+Core schema `0.4.0`. Bundles under lexicon contract `1.0` continue to load unchanged.
+
+### Added
+
+- Lexicon contract `1.1` (`biosemalign.knowledge.lexicon.contract`): optional `concepts.{domain, standard_concept}`, `synonyms.language`, `relationships.qualifier`, and `xrefs.{mapping_type, cardinality}` columns, validated against `MAPPING_TYPES` and `CARDINALITIES`.
+- Explicit identity xref semantics (`IDENTITY_MAPPING_TYPES`, `is_identity_mapping_type`, `identity_xref_sql`): untyped/blank `mapping_type` (including `lexicon link` overlays) remains an identity claim, while non-identity rows (`classification_code`, `umls_cui_member`, `related_registry`, `omop_maps_to`, `self_standard`) never merge concepts or join in `LexiconStore.keys` and `build_crosswalk`.
+- Build-time `key_type_aliases` (rewriting vocabulary self-ID aliases such as `UMLS_CUI` -> `UMLS` in the bundle `xrefs` table) and `identity_key_types` (cross-vocabulary `self_id` keys such as `FDA_APPLICATION_PRODUCT`), pinned on `LexiconManifest` and exposed through `LexiconManifest.default_equivalence_keys()`.
+
+### Changed
+
+- Replaced hand-rolled default equivalence-key lists in `StandardLinker`, `audit_bundle`, and `code_terms` with `LexiconManifest.default_equivalence_keys()`.
+- Bumped `LEXICON_PROVIDER_VERSION` to `"0.2.0"` so persistent `--memo` stores do not replay stale pre-1.1 concordance passes.
+- Updated `biosemalign lexicon link` (`links/__init__.py`, `rules.py`): carry `mapping_type` into `base_xrefs`, restrict X4 (`rule_umls_hub`) to identity xrefs so `umls_cui_member` rows are skipped, let R1 (`rule_precise_ingredients`) read `OMOP_MAPS_TO` alongside `OMOP_STANDARD` without Athena, and ignore non-identity base xrefs when deduplicating overlays.
 
 ## Unreleased — WP7: extension kit and documents
 

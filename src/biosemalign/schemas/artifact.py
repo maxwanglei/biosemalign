@@ -18,6 +18,7 @@ from biosemalign.enums import (
     DecisionType,
     LinkKind,
     RelationshipType,
+    RetrievalChannel,
     RoutingStatus,
     Severity,
     ValidationStatus,
@@ -191,6 +192,25 @@ def _validate_concordance_fields(artifact: AlignmentArtifact) -> None:
         raise ValueError("decision concordance state does not match the knowledge package")
     if decision.matched_codes != expected_codes:
         raise ValueError("decision matched codes are not the package's equivalence group")
+    if package.concordance is not None:
+        all_members = {
+            (m.vocabulary.casefold(), m.concept_code)
+            for group in package.concordance.groups
+            for m in group.members
+        }
+        for group in package.concordance.groups:
+            for code in group.linked:
+                if (code.vocabulary.casefold(), code.concept_code) in all_members:
+                    raise ValueError("equivalence group linked code overlaps a matched member")
+                candidate = package.candidate_by_qualified_id(code.vocabulary, code.concept_code)
+                if candidate is None:
+                    raise ValueError(
+                        "equivalence group linked code is absent from the knowledge package"
+                    )
+                if RetrievalChannel.OFFICIAL_CROSSWALK not in candidate.channels:
+                    raise ValueError(
+                        "equivalence group linked code lacks OFFICIAL_CROSSWALK retrieval evidence"
+                    )
 
 
 def _validate_links(artifact: AlignmentArtifact) -> None:
@@ -227,16 +247,14 @@ def _validate_links(artifact: AlignmentArtifact) -> None:
         return
     groups = package.concordance.groups if package.concordance is not None else []
     for link in links.links:
-        if (link.source.vocabulary, link.source.concept_code) != (
-            link.via.vocabulary,
-            link.via.concept_code,
+        src = (link.source.vocabulary, link.source.concept_code)
+        via_key = (link.via.vocabulary, link.via.concept_code)
+        if src != via_key and not any(
+            src in {(m.vocabulary, m.concept_code) for m in g.members}
+            and via_key in {(m.vocabulary, m.concept_code) for m in (*g.members, *g.linked)}
+            for g in groups
         ):
-            pair = {
-                (link.source.vocabulary, link.source.concept_code),
-                (link.via.vocabulary, link.via.concept_code),
-            }
-            if not any(pair <= {(m.vocabulary, m.concept_code) for m in g.members} for g in groups):
-                raise ValueError("a package link joins codes no equivalence group joins")
+            raise ValueError("a package link joins codes no equivalence group joins")
         via = package.candidate_by_qualified_id(link.via.vocabulary, link.via.concept_code)
         if via is None:
             raise ValueError("a package link routes through a concept absent from the package")
@@ -517,6 +535,14 @@ _FIELDS_ADDED_IN_0_4_0: tuple[tuple[str, ...], ...] = (
 )
 
 
+#: Optional fields added to nested contracts in schema 0.5.0.
+_FIELDS_ADDED_IN_0_5_0: tuple[tuple[str, ...], ...] = (
+    ("knowledge_package", "concordance", "groups", "*", "linked"),
+    ("decision", "provenance", "resolution", "attempts", "*", "exact_matches", "*", "linked"),
+    ("sau", "provenance", "resolution", "attempts", "*", "exact_matches", "*", "linked"),
+)
+
+
 def _schema_version_tuple(version: str) -> tuple[int, ...] | None:
     try:
         return tuple(int(part) for part in version.split("."))
@@ -555,6 +581,9 @@ def _validate_artifact_id(artifact: AlignmentArtifact) -> None:
         "decision": artifact.decision.model_dump(mode="json"),
     }
     version = _schema_version_tuple(artifact.schema_version)
+    if version is not None and version < (0, 5, 0):
+        for path in _FIELDS_ADDED_IN_0_5_0:
+            _drop_default(payload, path)
     if version is not None and version < (0, 4, 0):
         for path in _FIELDS_ADDED_IN_0_4_0:
             _drop_default(payload, path)

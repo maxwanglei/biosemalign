@@ -56,6 +56,13 @@ class _ConcordantOptions(BioSemAlignModel):
         ge=1,
         description="Shorter mentions (acronyms such as 'MTX') always pass to the next tier.",
     )
+    target_agreement: bool = Field(
+        default=True,
+        description=(
+            "Resolve cross-vocabulary collisions when every equivalence group reaches the "
+            "exact same target concept set."
+        ),
+    )
 
 
 class _LLMOptions(BioSemAlignModel):
@@ -112,6 +119,7 @@ def _concordant_factory(context: OpContext, options: Mapping[str, Any]) -> Conco
         context.profile,
         authority_sources=parsed.authority_sources,
         minimum_mention_length=parsed.minimum_mention_length,
+        target_agreement=parsed.target_agreement,
     )
 
 

@@ -21,7 +21,7 @@ from biosemalign.schemas.knowledge import (
 from biosemalign.schemas.links import CodeLink, LinkSet
 from biosemalign.targets.spec import TargetSpec
 
-__all__ = ["Reached", "derive_link_set", "targets_at"]
+__all__ = ["Reached", "derive_link_set", "group_targets", "targets_at"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +121,7 @@ def derive_link_set(
     if package.concordance is not None:
         for group in package.concordance.groups:
             signatures: dict[tuple[str, str], set[frozenset[tuple[str, str]]]] = {}
-            for via_code in group.members:
+            for via_code in (*group.members, *group.linked):
                 if not spec.in_family(via_code.vocabulary):
                     continue
                 via = package.candidate_by_qualified_id(via_code.vocabulary, via_code.concept_code)
@@ -201,3 +201,32 @@ def _links(source: QualifiedCode, via: QualifiedCode, reached: list[Reached]) ->
             )
         )
     return links
+
+
+def group_targets(package: KnowledgePackage) -> list[frozenset[tuple[str, str]] | None]:
+    """Per-group set of ``(vocabulary, concept_code)`` targets derived in ``package.links``.
+
+    Returns ``None`` for any group carrying a member in ``package.links.ambiguous``,
+    or ``frozenset()`` when a group reaches no targets. Used to check exact
+    target-set equality across colliding equivalence groups.
+    """
+    if package.concordance is None or package.links is None:
+        return []
+    links = package.links
+    ambiguous = {(c.vocabulary, c.concept_code) for c in links.ambiguous}
+    by_source: dict[tuple[str, str], set[tuple[str, str]]] = {}
+    for link in links.links:
+        by_source.setdefault((link.source.vocabulary, link.source.concept_code), set()).add(
+            (link.target.vocabulary, link.target.concept_code)
+        )
+    per_group: list[frozenset[tuple[str, str]] | None] = []
+    for group in package.concordance.groups:
+        member_keys = [(m.vocabulary, m.concept_code) for m in group.members]
+        if any(key in ambiguous for key in member_keys):
+            per_group.append(None)
+            continue
+        targets: set[tuple[str, str]] = set()
+        for key in member_keys:
+            targets.update(by_source.get(key, ()))
+        per_group.append(frozenset(targets))
+    return per_group

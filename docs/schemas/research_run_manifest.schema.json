@@ -543,7 +543,7 @@
       "type": "string"
     },
     "schema_version": {
-      "default": "0.4.0",
+      "default": "0.5.0",
       "description": "Version of the BioSemAlign core schema this record conforms to.",
       "title": "Schema Version",
       "type": "string"
@@ -617,5 +617,5 @@
   ],
   "title": "ResearchRunManifest",
   "type": "object",
-  "x-biosemalign-schema-version": "0.4.0"
+  "x-biosemalign-schema-version": "0.5.0"
 }

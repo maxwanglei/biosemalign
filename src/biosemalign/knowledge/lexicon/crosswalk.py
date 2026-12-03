@@ -24,6 +24,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from biosemalign.knowledge.lexicon.contract import identity_xref_sql
+
 __all__ = ["CROSSWALK_COLUMNS", "build_crosswalk"]
 
 #: Columns of the crosswalk table, in order.
@@ -60,6 +62,10 @@ def build_crosswalk(
     families = [list(family)]
     keys = list(equivalence_keys)
     classes = list(ingredient_classes)
+    has_mapping_type = any(
+        row[0] == "mapping_type" for row in con.execute(f"DESCRIBE {schema}.xrefs").fetchall()
+    )
+    identity_filter = f" AND {identity_xref_sql('x')}" if has_mapping_type else ""
     con.execute(
         f"CREATE OR REPLACE TABLE xw_input AS SELECT DISTINCT vocabulary_id, concept_code "
         f"FROM {concepts}"
@@ -74,7 +80,7 @@ def build_crosswalk(
         f"UNION SELECT x.vocabulary_id, x.concept_code, x.key_type, x.key_value "
         f"FROM {schema}.xrefs x JOIN xw_input i USING (vocabulary_id, concept_code) "
         f"WHERE NOT list_contains(?::VARCHAR[], x.vocabulary_id) "
-        f"AND list_contains(?::VARCHAR[], x.key_type)",
+        f"AND list_contains(?::VARCHAR[], x.key_type){identity_filter}",
         [families[0], keys, families[0], keys],
     )
     # Keys family concepts carry, restricted to those the inputs hold: a
@@ -88,7 +94,8 @@ def build_crosswalk(
         f"WHERE list_contains(?::VARCHAR[], c.vocabulary_id) "
         f"UNION SELECT x.vocabulary_id, x.concept_code, x.key_type, x.key_value "
         f"FROM {schema}.xrefs x JOIN (SELECT DISTINCT key_type, key_value FROM xw_input_keys) k "
-        f"USING (key_type, key_value) WHERE list_contains(?::VARCHAR[], x.vocabulary_id)",
+        f"USING (key_type, key_value) WHERE list_contains(?::VARCHAR[], x.vocabulary_id)"
+        f"{identity_filter}",
         [families[0], families[0]],
     )
     con.execute(

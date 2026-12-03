@@ -1115,6 +1115,14 @@ def code(
         list[str] | None,
         typer.Option("--id-column", help="Column carried to every output row (repeatable)."),
     ] = None,
+    count_column: Annotated[
+        str | None,
+        typer.Option(
+            "--count-column",
+            help="Column holding how many records each row stands for, such as 'occurrences' "
+            "in a pass_on.parquet (default: one record per row).",
+        ),
+    ] = None,
     vocabulary: Annotated[
         list[str] | None,
         typer.Option("--vocabulary", help="Code against this vocabulary only (repeatable)."),
@@ -1138,10 +1146,11 @@ def code(
     ] = None,
     overwrite: Annotated[bool, typer.Option(help="Replace existing outputs.")] = False,
 ) -> None:
-    """Step 1a: attach every dictionary code to every term, in bulk.
+    """Steps 1 and 2: attach every dictionary code to every term, in bulk.
 
-    Every code is kept — all vocabularies, linked to the target or not — and
-    terms left uncoded after exact and cleaning passes are listed for the next step.
+    Every code is kept — all vocabularies, linked to the target or not. Each term
+    gets a result (resolved, ambiguous, unlinked, uncoded), and every term that is
+    not resolved is listed for the next step.
     """
     from biosemalign.exceptions import ConfigurationError, LexiconError
     from biosemalign.profiles.loader import load_profile
@@ -1155,6 +1164,7 @@ def code(
             output,
             text_column=text_column,
             id_columns=id_column or [],
+            count_column=count_column,
             vocabularies=vocabulary,
             target=target,
             expected_sha256=sha256,
@@ -1164,19 +1174,15 @@ def code(
     except (ConfigurationError, LexiconError) as exc:
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         raise typer.Exit(code=2) from exc
-    resolved_target = (
-        report.target
-        or target
-        or (task_profile.target.terminology if task_profile is not None else "target")
-    )
     cleaned_note = (
         f" ({report.coded_terms_cleaned} after cleaning)" if report.coded_terms_cleaned else ""
     )
+    results = ", ".join(
+        f"{result} {counts['terms']}" for result, counts in report.by_result.items()
+    )
     typer.echo(
         f"coded {report.coded_terms}/{report.terms} distinct terms{cleaned_note} "
-        f"({report.coded_rows}/{report.rows - report.blank_rows} rows); "
-        f"{report.terms_reaching_target} terms have a code reaching a "
-        f"{resolved_target} {report.granularity or 'concept'}"
+        f"({report.coded_rows}/{report.rows - report.blank_rows} rows); {results}"
     )
     typer.echo(f"outputs and report: {output}")
 

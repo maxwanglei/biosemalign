@@ -134,6 +134,7 @@ def test_two_tier_artifacts_verify(tmp_path: Path) -> None:
 
 LEGACY_RECORDS = Path(__file__).parents[1] / "golden" / "schema_0_2_0_records.jsonl"
 SCHEMA_0_3_0_RECORDS = Path(__file__).parents[1] / "golden" / "schema_0_3_0_records.jsonl"
+SCHEMA_0_4_0_RECORDS = Path(__file__).parents[1] / "golden" / "schema_0_4_0_records.jsonl"
 
 
 def test_artifacts_written_under_schema_0_2_0_still_verify() -> None:
@@ -241,3 +242,30 @@ def test_schema_0_3_0_tampering_fails_verification() -> None:
     custom_result = verify_artifact(_resign(forged_custom))
     assert not custom_result.valid
     assert any("edge absent" in error for error in custom_result.errors)
+
+
+def test_artifacts_written_under_schema_0_4_0_still_verify() -> None:
+    from biosemalign.verification import verify_jsonl
+
+    results = list(verify_jsonl(SCHEMA_0_4_0_RECORDS))
+    assert len(results) == 3
+    assert all(result is not None and result.valid for result in results)
+    artifacts = [
+        json.loads(line)["artifact"]
+        for line in SCHEMA_0_4_0_RECORDS.read_text(encoding="utf-8").splitlines()
+    ]
+    assert all(art["schema_version"] == "0.4.0" for art in artifacts)
+    assert artifacts[0]["knowledge_package"]["concordance"]["groups"]
+
+
+def test_schema_0_4_0_stamp_does_not_excuse_linked() -> None:
+    payload = json.loads(SCHEMA_0_4_0_RECORDS.read_text(encoding="utf-8").splitlines()[1])[
+        "artifact"
+    ]
+    fake_link = [{"vocabulary": "RxNorm", "concept_code": "1101", "label": "ExampleAlpha sodium"}]
+    payload["decision"]["provenance"]["resolution"]["attempts"][0]["exact_matches"][0]["linked"] = (
+        fake_link
+    )
+    result = verify_artifact(payload)
+    assert not result.valid
+    assert any("artifact_id does not match" in error for error in result.errors)

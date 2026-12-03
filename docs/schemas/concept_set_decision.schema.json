@@ -1,0 +1,1300 @@
+{
+  "$defs": {
+    "ConceptSetMember": {
+      "additionalProperties": false,
+      "description": "One candidate or approved member of a phenotype concept set.",
+      "properties": {
+        "added_by_reviewer": {
+          "default": false,
+          "title": "Added By Reviewer",
+          "type": "boolean"
+        },
+        "anchor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QualifiedCode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "concept_class": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Concept Class"
+        },
+        "concept_code": {
+          "minLength": 1,
+          "title": "Concept Code",
+          "type": "string"
+        },
+        "from_model_suggestion": {
+          "default": false,
+          "title": "From Model Suggestion",
+          "type": "boolean"
+        },
+        "hierarchy_relation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RelationshipType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "hops": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Hops",
+          "type": "integer"
+        },
+        "included": {
+          "default": true,
+          "title": "Included",
+          "type": "boolean"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "model_disagreement": {
+          "default": false,
+          "title": "Model Disagreement",
+          "type": "boolean"
+        },
+        "model_rationale": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Rationale"
+        },
+        "path": {
+          "items": {
+            "$ref": "#/$defs/ExpansionStep"
+          },
+          "title": "Path",
+          "type": "array"
+        },
+        "reason": {
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "relation": {
+          "$ref": "#/$defs/RelationshipType"
+        },
+        "scope": {
+          "enum": [
+            "narrow",
+            "broad"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ConceptStatus",
+          "default": "unknown"
+        },
+        "via_operator": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Via Operator"
+        },
+        "vocabulary": {
+          "minLength": 1,
+          "title": "Vocabulary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vocabulary",
+        "concept_code",
+        "label",
+        "relation",
+        "scope",
+        "reason"
+      ],
+      "title": "ConceptSetMember",
+      "type": "object"
+    },
+    "ConceptStatus": {
+      "description": "Lifecycle state of a terminology concept (§8.1).\n\nValues mirror the states RxNav's ``historystatus`` endpoint reports so the\nprovider layer does not have to lose information on the way in.",
+      "enum": [
+        "active",
+        "not_current",
+        "remapped",
+        "quantified",
+        "obsolete",
+        "never_active",
+        "unknown"
+      ],
+      "title": "ConceptStatus",
+      "type": "string"
+    },
+    "ConcordanceState": {
+      "description": "How exact matches across vocabularies relate to one another (v0.2).\n\nAgreement is counted over independent asserting sources, not vocabularies:\na string that UMLS and RxNorm both carry because UMLS redistributes RxNorm\nis one assertion, not two.",
+      "enum": [
+        "NO_EXACT_MATCH",
+        "SINGLE_SOURCE_EXACT",
+        "MULTI_SOURCE_CONCORDANT",
+        "CROSS_VOCAB_COLLISION",
+        "EQUIVALENCE_CONFLICT"
+      ],
+      "title": "ConcordanceState",
+      "type": "string"
+    },
+    "EquivalenceGroup": {
+      "additionalProperties": false,
+      "description": "Exact matches that permitted equivalence keys resolve to one entity.\n\n``members`` holds the matched concepts themselves (never expanded with\nproxies). When cross-vocabulary collisions are linked into the target\nfamily via permitted identity keys, ``linked`` carries those target-family\nvia concepts without merging groups or overlapping ``members``.",
+      "properties": {
+        "conflict": {
+          "default": false,
+          "description": "True when the group holds two codes from one vocabulary — or, when the profile names conflict vocabularies, two codes from that pool.",
+          "title": "Conflict",
+          "type": "boolean"
+        },
+        "linked": {
+          "description": "Target-family concepts reached from this group's members via permitted identity equivalence keys (populated for cross-vocabulary collisions; never overlaps members).",
+          "items": {
+            "$ref": "#/$defs/QualifiedCode"
+          },
+          "title": "Linked",
+          "type": "array"
+        },
+        "members": {
+          "items": {
+            "$ref": "#/$defs/QualifiedCode"
+          },
+          "minItems": 1,
+          "title": "Members",
+          "type": "array"
+        },
+        "sources": {
+          "description": "Independent sources asserting the matched names, canonicalized so that a redistributed atom counts once under its originating source.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Sources",
+          "type": "array"
+        }
+      },
+      "required": [
+        "members"
+      ],
+      "title": "EquivalenceGroup",
+      "type": "object"
+    },
+    "ErrorCategory": {
+      "description": "Failure taxonomy for evaluation and reviewer error capture (§22.2).",
+      "enum": [
+        "INPUT_ERROR",
+        "MENTION_DETECTION_ERROR",
+        "SEMANTIC_TYPING_ERROR",
+        "ATTRIBUTE_EXTRACTION_ERROR",
+        "RETRIEVAL_ERROR",
+        "KNOWLEDGE_SELECTION_ERROR",
+        "ADJUDICATION_ERROR",
+        "UNSUPPORTED_SPECIFICITY",
+        "RELATIONSHIP_CLASSIFICATION_ERROR",
+        "VALIDATION_ERROR",
+        "ROUTING_ERROR",
+        "RESOURCE_COVERAGE_GAP",
+        "INSUFFICIENT_CONTEXT"
+      ],
+      "title": "ErrorCategory",
+      "type": "string"
+    },
+    "ExpansionStep": {
+      "additionalProperties": false,
+      "description": "One relationship traversal (or lexical step) connecting an anchor to an expanded concept.",
+      "properties": {
+        "direction": {
+          "default": "incoming",
+          "enum": [
+            "outgoing",
+            "incoming",
+            "lexical"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "from_code": {
+          "$ref": "#/$defs/QualifiedCode"
+        },
+        "predicate": {
+          "title": "Predicate",
+          "type": "string"
+        },
+        "to_code": {
+          "$ref": "#/$defs/QualifiedCode"
+        }
+      },
+      "required": [
+        "from_code",
+        "predicate",
+        "to_code"
+      ],
+      "title": "ExpansionStep",
+      "type": "object"
+    },
+    "MemoProvenance": {
+      "additionalProperties": false,
+      "description": "Marks a decision whose proposal and evidence were reused from the memo.",
+      "properties": {
+        "key": {
+          "minLength": 1,
+          "title": "Key",
+          "type": "string"
+        },
+        "original_run_id": {
+          "description": "Run that resolved the input first.",
+          "title": "Original Run Id",
+          "type": "string"
+        },
+        "stored_at": {
+          "format": "date-time",
+          "title": "Stored At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "original_run_id",
+        "stored_at"
+      ],
+      "title": "MemoProvenance",
+      "type": "object"
+    },
+    "ModelCallRecord": {
+      "additionalProperties": false,
+      "description": "Typed provenance record for one language-model call through ModelService (§5.10, G9).",
+      "properties": {
+        "agrees_with_terminology": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Agrees With Terminology"
+        },
+        "candidates_shown": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Candidates Shown"
+        },
+        "choice": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Choice"
+        },
+        "declared_relationship": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Declared Relationship"
+        },
+        "declared_semantic_loss": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Declared Semantic Loss",
+          "type": "array"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error"
+        },
+        "from_cache": {
+          "default": false,
+          "title": "From Cache",
+          "type": "boolean"
+        },
+        "model_name": {
+          "minLength": 1,
+          "title": "Model Name",
+          "type": "string"
+        },
+        "model_rationale": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Rationale"
+        },
+        "model_requested_review": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Requested Review"
+        },
+        "model_revision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Revision"
+        },
+        "operator_id": {
+          "minLength": 1,
+          "title": "Operator Id",
+          "type": "string"
+        },
+        "operator_kind": {
+          "minLength": 1,
+          "title": "Operator Kind",
+          "type": "string"
+        },
+        "prompt_digest": {
+          "minLength": 1,
+          "title": "Prompt Digest",
+          "type": "string"
+        },
+        "prompt_id": {
+          "minLength": 1,
+          "title": "Prompt Id",
+          "type": "string"
+        },
+        "request_digest": {
+          "minLength": 1,
+          "title": "Request Digest",
+          "type": "string"
+        },
+        "task": {
+          "minLength": 1,
+          "title": "Task",
+          "type": "string"
+        },
+        "tier": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tier"
+        }
+      },
+      "required": [
+        "operator_id",
+        "operator_kind",
+        "task",
+        "model_name",
+        "prompt_id",
+        "prompt_digest",
+        "request_digest"
+      ],
+      "title": "ModelCallRecord",
+      "type": "object"
+    },
+    "ModelProvenance": {
+      "additionalProperties": false,
+      "description": "The adjudicator that produced the proposal.\n\nPopulated for the deterministic adjudicator too — \"which rules ran\" is as\nmuch a reproducibility question as \"which checkpoint ran\".",
+      "properties": {
+        "backend": {
+          "description": "Adjudicator backend, e.g. 'deterministic', 'vllm', 'mock'.",
+          "title": "Backend",
+          "type": "string"
+        },
+        "embedding_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Embedding Model"
+        },
+        "generation_parameters": {
+          "additionalProperties": true,
+          "title": "Generation Parameters",
+          "type": "object"
+        },
+        "model_checkpoint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Checkpoint"
+        },
+        "model_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Name"
+        },
+        "prompt_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt Version"
+        }
+      },
+      "required": [
+        "backend"
+      ],
+      "title": "ModelProvenance",
+      "type": "object"
+    },
+    "OperatorProvenance": {
+      "additionalProperties": false,
+      "description": "One configured operator in a workflow (v0.2).",
+      "properties": {
+        "kind": {
+          "description": "Operator kind: clean, match, expand, link, resolve, select, check.",
+          "title": "Kind",
+          "type": "string"
+        },
+        "op_id": {
+          "minLength": 1,
+          "title": "Op Id",
+          "type": "string"
+        },
+        "options": {
+          "additionalProperties": true,
+          "title": "Options",
+          "type": "object"
+        },
+        "uses_model": {
+          "default": false,
+          "description": "True when this operator calls a language model (§5.10).",
+          "title": "Uses Model",
+          "type": "boolean"
+        },
+        "version": {
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "op_id",
+        "version"
+      ],
+      "title": "OperatorProvenance",
+      "type": "object"
+    },
+    "Provenance": {
+      "additionalProperties": false,
+      "description": "Everything needed to explain or reproduce one decision (§17.3).",
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "extensions": {
+          "additionalProperties": true,
+          "description": "Project-specific fields. The core schema never interprets these; they travel with the record and are preserved in output.",
+          "title": "Extensions",
+          "type": "object"
+        },
+        "human_review_status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set once the record has been through AL-MedLit review.",
+          "title": "Human Review Status"
+        },
+        "identifier_hmac_key_fingerprint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Non-secret fingerprint of the key used for SAU and mapping identifiers.",
+          "title": "Identifier Hmac Key Fingerprint"
+        },
+        "memo": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model_calls": {
+          "items": {
+            "$ref": "#/$defs/ModelCallRecord"
+          },
+          "title": "Model Calls",
+          "type": "array"
+        },
+        "package_version": {
+          "title": "Package Version",
+          "type": "string"
+        },
+        "profile_name": {
+          "title": "Profile Name",
+          "type": "string"
+        },
+        "profile_version": {
+          "title": "Profile Version",
+          "type": "string"
+        },
+        "resolution": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResolutionTrace"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "resources": {
+          "items": {
+            "$ref": "#/$defs/ResourceProvenance"
+          },
+          "title": "Resources",
+          "type": "array"
+        },
+        "retriever_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retriever Version"
+        },
+        "routing_policy_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Routing Policy Version"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "default": "0.5.0",
+          "description": "Version of the BioSemAlign core schema this record conforms to.",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "source_adapter": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Adapter"
+        },
+        "source_adapter_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Adapter Version"
+        },
+        "validation_rules_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Validation Rules Version"
+        },
+        "workflow": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkflowProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "run_id",
+        "package_version",
+        "profile_name",
+        "profile_version"
+      ],
+      "title": "Provenance",
+      "type": "object"
+    },
+    "QualifiedCode": {
+      "additionalProperties": false,
+      "description": "A concept identified by vocabulary and code, e.g. ``UNII:GEB06NHM23``.",
+      "properties": {
+        "concept_code": {
+          "minLength": 1,
+          "title": "Concept Code",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "vocabulary": {
+          "minLength": 1,
+          "title": "Vocabulary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vocabulary",
+        "concept_code"
+      ],
+      "title": "QualifiedCode",
+      "type": "object"
+    },
+    "RelationshipType": {
+      "description": "How the selected target concept relates to the source (§7.3).\n\nThe values below the divider are reserved for later phenotype and\ncross-species work and are rejected by the v0.1 FAERS profile.",
+      "enum": [
+        "EXACT",
+        "TARGET_BROADER_THAN_SOURCE",
+        "TARGET_NARROWER_THAN_SOURCE",
+        "CROSS_VOCABULARY_EQUIVALENT",
+        "COMPONENT_OF",
+        "MULTIPLE_COMPONENTS_REQUIRED",
+        "RELATED_NOT_EQUIVALENT",
+        "UNSUPPORTED_MAPPING",
+        "INSUFFICIENT_CONTEXT",
+        "POTENTIAL_CLINICAL_MANIFESTATION",
+        "MECHANISTICALLY_RELATED",
+        "CROSS_SPECIES_RELATED",
+        "SPECIES_SPECIFIC"
+      ],
+      "title": "RelationshipType",
+      "type": "string"
+    },
+    "ResolutionTrace": {
+      "additionalProperties": false,
+      "description": "The path one SAU took through a workflow cascade.\n\nRecorded per decision rather than per run: tier attribution is what makes\nper-tier coverage and precision measurable, and a pass-through reason is\nthe only explanation of why a later, costlier tier was needed.",
+      "properties": {
+        "attempts": {
+          "items": {
+            "$ref": "#/$defs/TierAttempt"
+          },
+          "minItems": 1,
+          "title": "Attempts",
+          "type": "array"
+        },
+        "resolved_by_tier": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tier whose proposal was validated; None when every tier passed.",
+          "title": "Resolved By Tier"
+        },
+        "withheld_context": {
+          "default": [],
+          "description": "Context fields hidden from proposers by the profile's blinding policy.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Withheld Context",
+          "type": "array"
+        }
+      },
+      "required": [
+        "attempts"
+      ],
+      "title": "ResolutionTrace",
+      "type": "object"
+    },
+    "ResourceMode": {
+      "description": "External-resource access policy for a run (§20.3).",
+      "enum": [
+        "ONLINE",
+        "CACHE_PREFER",
+        "FROZEN",
+        "OFFLINE"
+      ],
+      "title": "ResourceMode",
+      "type": "string"
+    },
+    "ResourceProvenance": {
+      "additionalProperties": false,
+      "description": "One external knowledge resource as it was used during this run.",
+      "properties": {
+        "accessed_at": {
+          "format": "date-time",
+          "title": "Accessed At",
+          "type": "string"
+        },
+        "api_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Api Version"
+        },
+        "cache_hits": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Cache Hits",
+          "type": "integer"
+        },
+        "content_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Digest of the local snapshot served, when the resource is a file bundle.",
+          "title": "Content Sha256"
+        },
+        "mode": {
+          "$ref": "#/$defs/ResourceMode",
+          "default": "ONLINE"
+        },
+        "network_calls": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Network Calls",
+          "type": "integer"
+        },
+        "provider_name": {
+          "description": "Provider implementation, e.g. 'rxnav'.",
+          "minLength": 1,
+          "title": "Provider Name",
+          "type": "string"
+        },
+        "provider_version": {
+          "description": "Version of the provider code.",
+          "minLength": 1,
+          "title": "Provider Version",
+          "type": "string"
+        },
+        "resource_name": {
+          "description": "Registry name, e.g. 'RxNorm'.",
+          "minLength": 1,
+          "title": "Resource Name",
+          "type": "string"
+        },
+        "terminology_release": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Vocabulary release identifier, e.g. the RxNorm release date.",
+          "title": "Terminology Release"
+        }
+      },
+      "required": [
+        "resource_name",
+        "provider_name",
+        "provider_version"
+      ],
+      "title": "ResourceProvenance",
+      "type": "object"
+    },
+    "RoutingStatus": {
+      "description": "Where the decision goes next (§9.2).",
+      "enum": [
+        "AUTO_ACCEPT",
+        "HUMAN_REVIEW",
+        "ABSTAIN"
+      ],
+      "title": "RoutingStatus",
+      "type": "string"
+    },
+    "Severity": {
+      "description": "Severity of a single validator finding.\n\nDistinct from :class:`ValidationStatus`, which is the verdict on the whole\nproposal: one ERROR finding forces the verdict to ``REJECTED``, while any\nnumber of INFO findings does not.",
+      "enum": [
+        "error",
+        "warning",
+        "info"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
+    "TierAttempt": {
+      "additionalProperties": false,
+      "description": "What one tier did with an SAU, and why it passed if it did.\n\nA tier that assesses concordance also records every exact match it saw —\neach vocabulary's code, grouped by equivalence in ``members``, alongside any\ntarget-family ``linked`` via concepts attached during collision linking.\nCoding is never lost when a tier passes: the final artifact carries\nonly the last tier's package, but every tier's matches stay here.",
+      "properties": {
+        "concordance_state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConcordanceState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        },
+        "exact_matches": {
+          "default": [],
+          "description": "Every exact match of this tier's package, grouped by equivalence.",
+          "items": {
+            "$ref": "#/$defs/EquivalenceGroup"
+          },
+          "title": "Exact Matches",
+          "type": "array"
+        },
+        "outcome": {
+          "$ref": "#/$defs/TierOutcome"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "tier": {
+          "minLength": 1,
+          "title": "Tier",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tier",
+        "outcome"
+      ],
+      "title": "TierAttempt",
+      "type": "object"
+    },
+    "TierOutcome": {
+      "description": "What one tier of a workflow cascade did with an SAU (v0.2).",
+      "enum": [
+        "RESOLVED",
+        "PASSED"
+      ],
+      "title": "TierOutcome",
+      "type": "string"
+    },
+    "TierProvenance": {
+      "additionalProperties": false,
+      "description": "The operators one cascade tier runs, in execution order.",
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "operators": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OperatorProvenance"
+          },
+          "title": "Operators",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "TierProvenance",
+      "type": "object"
+    },
+    "ValidationFinding": {
+      "additionalProperties": false,
+      "description": "One thing the deterministic validator noticed.",
+      "properties": {
+        "code": {
+          "description": "Stable machine-readable code, e.g. 'UNRETRIEVED_IDENTIFIER'.",
+          "title": "Code",
+          "type": "string"
+        },
+        "concept_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Concept Id"
+        },
+        "error_category": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ErrorCategory"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        }
+      },
+      "required": [
+        "code",
+        "severity",
+        "message"
+      ],
+      "title": "ValidationFinding",
+      "type": "object"
+    },
+    "ValidationResult": {
+      "additionalProperties": false,
+      "description": "The validator's verdict on a whole proposal (§8.3).",
+      "properties": {
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/ValidationFinding"
+          },
+          "title": "Findings",
+          "type": "array"
+        },
+        "rules_version": {
+          "title": "Rules Version",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ValidationStatus"
+        }
+      },
+      "required": [
+        "status",
+        "rules_version"
+      ],
+      "title": "ValidationResult",
+      "type": "object"
+    },
+    "ValidationStatus": {
+      "description": "Deterministic validator verdict (§8.3).",
+      "enum": [
+        "VALID",
+        "VALID_WITH_SEMANTIC_LOSS",
+        "VALID_WITH_WARNING",
+        "HUMAN_REVIEW_REQUIRED",
+        "REJECTED"
+      ],
+      "title": "ValidationStatus",
+      "type": "string"
+    },
+    "WorkflowProvenance": {
+      "additionalProperties": false,
+      "description": "The complete operator configuration a decision was produced under.\n\n``workflow_id`` is a digest of everything else here, so two decisions can\nbe compared for \"same workflow\" without diffing operator lists.",
+      "properties": {
+        "target_spec": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The target spec decisions followed, e.g. 'rxnorm@1.0' (v0.3).",
+          "title": "Target Spec"
+        },
+        "target_spec_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target Spec Sha256"
+        },
+        "tiers": {
+          "items": {
+            "$ref": "#/$defs/TierProvenance"
+          },
+          "minItems": 1,
+          "title": "Tiers",
+          "type": "array"
+        },
+        "validators": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OperatorProvenance"
+          },
+          "title": "Validators",
+          "type": "array"
+        },
+        "workflow_id": {
+          "minLength": 1,
+          "title": "Workflow Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "workflow_id",
+        "tiers"
+      ],
+      "title": "WorkflowProvenance",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Validated and routed concept-set decision emitted by the phenotyping finalizer.",
+  "properties": {
+    "extensions": {
+      "additionalProperties": true,
+      "description": "Project-specific fields. The core schema never interprets these; they travel with the record and are preserved in output.",
+      "title": "Extensions",
+      "type": "object"
+    },
+    "idea": {
+      "minLength": 1,
+      "title": "Idea",
+      "type": "string"
+    },
+    "level": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Level"
+    },
+    "members": {
+      "items": {
+        "$ref": "#/$defs/ConceptSetMember"
+      },
+      "title": "Members",
+      "type": "array"
+    },
+    "provenance": {
+      "$ref": "#/$defs/Provenance"
+    },
+    "routing_reasons": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Routing Reasons",
+      "type": "array"
+    },
+    "routing_status": {
+      "$ref": "#/$defs/RoutingStatus",
+      "default": "HUMAN_REVIEW"
+    },
+    "sau_id": {
+      "minLength": 1,
+      "title": "Sau Id",
+      "type": "string"
+    },
+    "schema_version": {
+      "default": "0.5.0",
+      "description": "Version of the BioSemAlign core schema this record conforms to.",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "target_terminology": {
+      "minLength": 1,
+      "title": "Target Terminology",
+      "type": "string"
+    },
+    "validation": {
+      "$ref": "#/$defs/ValidationResult"
+    }
+  },
+  "required": [
+    "sau_id",
+    "idea",
+    "target_terminology",
+    "validation",
+    "provenance"
+  ],
+  "title": "ConceptSetDecision",
+  "type": "object",
+  "x-biosemalign-schema-version": "0.5.0"
+}

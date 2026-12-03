@@ -21,6 +21,7 @@ from tests.lexicon_support import (
     lexicon_pipeline,
 )
 from tests.links_support import (
+    append_rows,
     write_athena,
     write_csv,
     write_dictionary,
@@ -256,6 +257,44 @@ def test_rules_without_their_sources_are_reported_as_skipped(tmp_path: Path) -> 
     assert r1.linked == 1 and r1.dropped == {"no_ingredient_found": 2}
     with pytest.raises(LexiconError, match="already holds links"):
         derive_links(base, tmp_path / "links")
+
+
+def test_brand_rule_reads_the_dictionarys_own_brand_edges_without_athena(tmp_path: Path) -> None:
+    base = write_dictionary(tmp_path / "dictionary")
+    append_rows(
+        base / "relationships.csv",
+        [
+            ("RxNorm", "40", "brand_name_of", "RxNorm", "50"),
+            ("RxNorm", "40", "brand_name_of", "RxNorm", "51"),
+            ("RxNorm", "41", "brand_name_of", "RxNorm", "52"),
+            ("RxNorm", "41", "brand_name_of", "RxNorm", "53"),
+            ("RxNorm", "42", "brand_name_of", "RxNorm", "54"),
+            ("RxNorm", "43", "brand_name_of", "RxNorm", "55"),
+            # The brand's stated ingredient disagrees with its one product.
+            ("RxNorm", "43", "brand_name_of", "RxNorm", "12"),
+            ("RxNorm Extension", "OMOP900", "brand_name_of", "RxNorm Extension", "OMOP901"),
+            ("RxNorm Extension", "OMOP903", "brand_name_of", "RxNorm Extension", "OMOP904"),
+        ],
+    )
+    report = derive_links(base, tmp_path / "links", product_evidence=base / "product_evidence.csv")
+    r3 = _rule(report, "R3")
+    assert r3.skipped is None
+    assert (r3.considered, r3.linked) == (7, 4)
+    assert r3.dropped == {
+        "products_disagree": 1,
+        "tradename_disagrees": 1,
+        "no_products_with_ingredients": 1,
+    }
+    edges = {
+        (row[0], row[1], row[3], row[4]): row[5] for row in _emitted(tmp_path / "links", "internal")
+    }
+    assert edges[("RxNorm", "40", "RxNorm", "10")].startswith("dictionary brand products (2 agree)")
+    assert {("RxNorm", "42", "RxNorm", "10"), ("RxNorm", "42", "RxNorm", "12")} <= set(edges)
+    assert ("RxNorm Extension", "OMOP900", "RxNorm", "10") in edges
+    assert not any(key[1] in {"41", "43", "44"} for key in edges)
+    # With the brand linked, a product listing named for it links to the brand.
+    listings = {row[:4] for row in _emitted(tmp_path / "links", "external_derived")}
+    assert ("Drugs@FDA", "000001-001", "RxNorm", "40") in listings
 
 
 def test_athena_from_another_release_is_refused_unless_allowed(tmp_path: Path) -> None:
@@ -620,11 +659,36 @@ def test_coding_keeps_every_code_of_every_term(linked: dict[str, Any], tmp_path:
     # A code with no link is kept, annotated as reaching nothing.
     assert codes[("mixbrand", "Drugs@FDA", "000003-001")]["target_link"] == "none"
     assert codes[("alphamab", "MeSH", "D000001")]["target_ingredients"] == ["RxNorm:10"]
-    assert [u["normalized"] for u in read("uncoded.parquet")] == ["nothing like a drug"]
+    assert [(p["normalized"], p["result"]) for p in read("pass_on.parquet")] == [
+        ("mixbrand", "unlinked"),
+        ("nothing like a drug", "uncoded"),
+    ]
+    assert terms_out["alphabrand"]["result"] == "resolved"
 
     manifest_json = json.loads((out / "coding_manifest.json").read_text())
     assert manifest_json["counts"]["coded_terms"] == 3
     assert "| Coded (≥1 exact code) | 3 (75.0%)" in (out / "coding_report.md").read_text()
+
+
+def test_agreement_outside_the_target_terminology_does_not_resolve(
+    linked: dict[str, Any], tmp_path: Path
+) -> None:
+    path, _ = linked["bundle"]
+    terms = tmp_path / "terms.csv"
+    write_csv(terms, [{"drugname": name} for name in ["deltaxin", "Deltabrand", "Extbrand"]])
+    out = tmp_path / "coded"
+    code_terms(path, terms, out, text_column="drugname")
+    relation = duckdb.sql(f"SELECT * FROM '{out / 'terms.parquet'}'")
+    records = [dict(zip(relation.columns, row, strict=True)) for row in relation.fetchall()]
+    rows = {record["normalized"]: record for record in records}
+    # Both reach an ingredient that only RxNorm Extension has: recorded, not resolved.
+    assert rows["deltaxin"]["result"] == rows["deltabrand"]["result"] == "unlinked"
+    assert rows["deltaxin"]["target_ingredients"] == ["RxNorm Extension:OMOP902"]
+    # An RxNorm Extension brand whose ingredient is an RxNorm ingredient resolves.
+    assert (rows["extbrand"]["result"], rows["extbrand"]["target_ingredients"]) == (
+        "resolved",
+        ["RxNorm:10"],
+    )
 
 
 def test_coding_matches_the_step1_tier_exactly(
@@ -767,6 +831,7 @@ def test_cli_links_builds_codes_and_audits(linked: dict[str, Any], tmp_path: Pat
     )
     assert result.exit_code == 0, result.output
     assert "coded 1/2 distinct terms" in result.output
+    assert "resolved 1, ambiguous 0, unlinked 0, uncoded 1" in result.output
     failed = runner.invoke(
         app,
         [
@@ -818,3 +883,139 @@ def test_omop_import_declares_the_rxnorm_family(tmp_path: Path) -> None:
     assert both.relationship_families == [["RxNorm", "RxNorm Extension"]]
     import_omop(athena, tmp_path / "one", vocabularies=["RxNorm"])
     assert load_declaration(tmp_path / "one" / "vocabularies.yaml").relationship_families == []
+
+
+def test_x4_ignores_umls_cui_member_and_r1_reads_omop_maps_to_without_athena(
+    tmp_path: Path,
+) -> None:
+    import csv
+
+    base = write_dictionary(tmp_path / "dictionary")
+    with (base / "xrefs.csv").open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+
+    typed_rows: list[dict[str, str]] = []
+    for row in rows:
+        mt = "exact_1to1"
+        key_type = row["key_type"]
+        if key_type == "OMOP_CONCEPT_ID":
+            mt = "self_id"
+        elif key_type == "OMOP_STANDARD":
+            key_type = "OMOP_MAPS_TO"
+            mt = "omop_maps_to"
+        elif row["vocabulary_id"] == "UMLS" and row["concept_code"] == "CUI0001":
+            mt = "umls_cui_member" if row["key_type"] == "MeSH" else "exact_1to1"
+        typed_rows.append({**row, "key_type": key_type, "mapping_type": mt})
+    write_csv(base / "xrefs.csv", typed_rows)
+
+    report = derive_links(base, tmp_path / "links")
+    r1 = _rule(report, "R1")
+    assert r1.linked == 1
+    edges = {
+        (row[0], row[1], row[2], row[3], row[4]) for row in _emitted(tmp_path / "links", "internal")
+    }
+    assert ("RxNorm", "20", "has_ingredient", "RxNorm", "10") in edges
+
+    keys = {row[:4] for row in _emitted(tmp_path / "links", "external_id")}
+    assert ("RxNorm", "10", "UMLS", "CUI0001") in keys
+    assert ("MeSH", "D000001", "UMLS", "CUI0001") not in keys
+
+
+def test_crosswalk_ignores_classification_code_xrefs(tmp_path: Path) -> None:
+    import csv
+
+    base = write_dictionary(tmp_path / "dictionary")
+    with (base / "xrefs.csv").open(encoding="utf-8", newline="") as handle:
+        rows = [{**row, "mapping_type": ""} for row in csv.DictReader(handle)]
+    rows.append(
+        {
+            "vocabulary_id": "ATC",
+            "concept_code": "Z99ZZ01",
+            "key_type": "RxNorm",
+            "key_value": "10",
+            "assertion_source": "Athena",
+            "mapping_type": "classification_code",
+        }
+    )
+    write_csv(base / "xrefs.csv", rows)
+
+    bundle = tmp_path / "bundle"
+    build_lexicon(
+        base,
+        bundle,
+        declaration=load_declaration(base / "vocabularies.yaml"),
+        trigram_index=False,
+    )
+    audit_bundle(bundle, tmp_path / "audit", write_crosswalk=True)
+    atc_rows = duckdb.sql(
+        f"SELECT link, linked_concepts, ingredient_codes FROM '{tmp_path / 'audit' / 'code_to_ingredient.parquet'}' "
+        "WHERE vocabulary_id = 'ATC' AND concept_code = 'Z99ZZ01'"
+    ).fetchall()
+    assert atc_rows == [("none", [], [])]
+
+    terms = tmp_path / "terms.csv"
+    write_csv(terms, [{"drugname": "alphamab"}])
+    code_terms(bundle, terms, tmp_path / "coded", text_column="drugname")
+    coded_atc = duckdb.sql(
+        f"SELECT target_link, linked_concepts, target_ingredients FROM '{tmp_path / 'coded' / 'codes.parquet'}' "
+        "WHERE vocabulary_id = 'ATC' AND concept_code = 'Z99ZZ01'"
+    ).fetchall()
+    assert coded_atc == [("none", [], [])]
+
+
+def test_family_links_parity_with_bulk_crosswalk(linked: dict[str, Any], tmp_path: Path) -> None:
+    path, manifest = linked["bundle"]
+    audit_bundle(path, tmp_path / "audit", write_crosswalk=True)
+    rows = duckdb.sql(
+        f"SELECT vocabulary_id, concept_code, linked_concepts FROM '{tmp_path / 'audit' / 'code_to_ingredient.parquet'}' "
+        "WHERE link = 'key'"
+    ).fetchall()
+    assert rows
+    store = LexiconStore(path, expected_sha256=manifest.bundle_sha256)
+    try:
+        family = list(store.family("RxNorm"))
+        default_keys = manifest.default_equivalence_keys()
+        for vocab, code, linked_concepts in rows:
+            links = store.family_links([(vocab, code)], family=family, key_types=default_keys)
+            assert sorted(f"{v}:{c}" for v, c in links) == sorted(linked_concepts)
+    finally:
+        store.close()
+
+
+def test_products_and_code_terms_read_quoted_csv_past_sniffer_sample_size(
+    linked: dict[str, Any], tmp_path: Path
+) -> None:
+    base = write_dictionary(tmp_path / "dictionary")
+    evidence = base / "product_evidence.csv"
+    evidence.write_text(
+        "vocabulary_id,concept_code,product_name,ingredient_text\n"
+        + ("Drugs@FDA,000004-001,OTHERBRAND,UNKNOWNIUM\n" * 21_000)
+        + 'Drugs@FDA,000001-001,"Brand, ""Alpha""",ALPHAMAB\n'
+        + "Drugs@FDA,000006-001,ALPHAMAB,ALPHAMAB\n",
+        encoding="utf-8",
+    )
+    report = derive_links(base, tmp_path / "links", product_evidence=evidence)
+    x5 = next(r for r in report.results if r.rule == "X5")
+    assert x5.considered == 21_002
+    assert x5.linked == 1
+    assert x5.examples["no_matching_brand"] == [
+        "Drugs@FDA:000001-001 'Brand, \"Alpha\"' [ALPHAMAB]"
+    ]
+    keys = {tuple(row[:4]) for row in _emitted(tmp_path / "links", "external_derived")}
+    assert ("Drugs@FDA", "000006-001", "RxNorm", "10") in keys
+
+    bundle_path, _ = linked["bundle"]
+    terms = tmp_path / "terms.csv"
+    with terms.open("w", encoding="utf-8", newline="") as handle:
+        handle.write("id,drugname\n")
+        for i in range(1, 21_001):
+            handle.write(f"{i},alphamab\n")
+        handle.write('21001,"aspirin, 81 mg"\n')
+    coding_report = code_terms(
+        bundle_path, terms, tmp_path / "coded", text_column="drugname", id_columns=["id"]
+    )
+    assert coding_report.rows == 21_001
+    passed_on = duckdb.sql(
+        f"SELECT normalized, result FROM '{tmp_path / 'coded' / 'pass_on.parquet'}'"
+    ).fetchall()
+    assert passed_on == [("aspirin, 81 mg", "uncoded")]

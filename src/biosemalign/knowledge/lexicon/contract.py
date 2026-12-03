@@ -9,17 +9,18 @@ engine-defined contract:
     ``vocabulary_id``, ``concept_code``, ``concept_name``; optional
     ``concept_class``, ``status`` (a :class:`ConceptStatus` value, default
     ``active``), ``valid_start_date``, ``valid_end_date`` (ISO dates),
-    ``replaced_by`` (a code in the same vocabulary), and ``name_source`` (who
+    ``replaced_by`` (a code in the same vocabulary), ``name_source`` (who
     asserted the preferred name; default the concept's vocabulary — set it for
-    aggregators such as UMLS, whose preferred names come from other sources).
+    aggregators such as UMLS, whose preferred names come from other sources),
+    ``domain``, and ``standard_concept``.
 ``synonyms``
     ``vocabulary_id``, ``concept_code``, ``synonym``; optional
-    ``synonym_type``, ``source`` and ``source_code``. ``source`` names the
-    authority that asserted the name — for a UMLS atom, its source vocabulary —
-    and defaults to the concept's own vocabulary. Concordance counts sources,
-    not vocabularies, so a redistributed name is never counted twice.
-    ``source_code`` is the source's own identifier for the name, such as a
-    MedDRA lowest-level-term code; it is reported as the matched atom.
+    ``synonym_type``, ``source``, ``source_code``, and ``language``. ``source``
+    names the authority that asserted the name — for a UMLS atom, its source
+    vocabulary — and defaults to the concept's own vocabulary. Concordance
+    counts sources, not vocabularies, so a redistributed name is never counted
+    twice. ``source_code`` is the source's own identifier for the name, such as
+    a MedDRA lowest-level-term code; it is reported as the matched atom.
     Synonyms typed ``broad``, ``narrow`` or ``related`` (as OBO ontologies
     type them) name a different concept, so exact lookup and bulk coding
     skip them; ranked retrieval still finds them. When one name is listed
@@ -28,17 +29,22 @@ engine-defined contract:
 ``relationships``
     ``vocabulary_id_1``, ``concept_code_1``, ``predicate``,
     ``vocabulary_id_2``, ``concept_code_2``; optional ``assertion_source``
-    (who asserted or derived the edge). Predicates use the engine's names
-    (``has_ingredient``, ``has_tradename``, ...), which profiles allowlist.
-    Edges normally stay inside one vocabulary; a declaration's
+    (who asserted or derived the edge) and ``qualifier``. Predicates use the
+    engine's names (``has_ingredient``, ``has_tradename``, ...), which profiles
+    allowlist. Edges normally stay inside one vocabulary; a declaration's
     ``relationship_families`` lets them cross between vocabularies that extend
     one another, such as RxNorm Extension products whose ingredients are
     RxNorm concepts.
 ``xrefs``
     ``vocabulary_id``, ``concept_code``, ``key_type``, ``key_value``; optional
-    ``assertion_source``. Equivalence keys such as ``UNII`` or ``UMLS_CUI``,
-    one row per key. Every concept also carries its own identity
-    (``key_type`` = its vocabulary, ``key_value`` = its code) implicitly.
+    ``assertion_source``, ``mapping_type`` (:data:`MAPPING_TYPES`), and
+    ``cardinality`` (:data:`CARDINALITIES`). Equivalence keys such as
+    ``UNII`` or ``UMLS_CUI``, one row per key. Every concept also carries its
+    own identity (``key_type`` = its vocabulary, ``key_value`` = its code)
+    implicitly. An untyped or blank ``mapping_type`` (including ``lexicon link``
+    overlays) means an identity claim; non-identity ``mapping_type`` values such
+    as ``classification_code`` and ``umls_cui_member`` never establish entity
+    equivalence.
 
 ``definitions`` (added in 1.1)
     ``vocabulary_id``, ``concept_code``, ``definition``; optional ``source``
@@ -63,10 +69,13 @@ from biosemalign.schemas.base import BioSemAlignModel
 from biosemalign.util import stable_digest
 
 __all__ = [
+    "CARDINALITIES",
+    "IDENTITY_MAPPING_TYPES",
     "INDEX_FILE",
     "INEXACT_SYNONYM_TYPES",
     "LEXICON_CONTRACT_VERSION",
     "MANIFEST_FILE",
+    "MAPPING_TYPES",
     "NORMALIZER_VERSION",
     "RANKED_INDEXES",
     "RESTRICTED_ENVIRONMENTS",
@@ -76,11 +85,38 @@ __all__ = [
     "LexiconManifest",
     "TableSpec",
     "VocabularyDeclaration",
+    "bundle_digest",
     "family_of",
+    "identity_xref_sql",
+    "is_identity_mapping_type",
     "merge_declarations",
 ]
 
 LEXICON_CONTRACT_VERSION = "1.1"
+
+#: Xref mapping types that assert entity identity (plus NULL / blank legacy rows).
+IDENTITY_MAPPING_TYPES: tuple[str, ...] = (
+    "self_id",
+    "exact_1to1",
+    "source_asserted_xref",
+    "omop_equivalent",
+    "secondary_id",
+)
+
+_IDENTITY_MAPPING_TYPE_SET = frozenset(IDENTITY_MAPPING_TYPES)
+
+#: Every recognized ``xrefs.mapping_type`` value (blank / NULL is also allowed).
+MAPPING_TYPES: tuple[str, ...] = (
+    *IDENTITY_MAPPING_TYPES,
+    "classification_code",
+    "umls_cui_member",
+    "related_registry",
+    "omop_maps_to",
+    "self_standard",
+)
+
+#: Every recognized ``xrefs.cardinality`` value (blank / NULL is also allowed).
+CARDINALITIES: tuple[str, ...] = ("1:1", "N:1", "1:N", "N:M")
 
 #: Version of ``util.normalize_text``, ``util.tokenize``, and the trigram
 #: scheme as used for indexing. A bundle indexed under a different version
@@ -117,6 +153,25 @@ SYNONYM_TYPE_PRECEDENCE: tuple[str, ...] = (
 RESTRICTED_ENVIRONMENTS: tuple[str, ...] = ("institutional_server", "hpc", "restricted_enclave")
 
 
+def is_identity_mapping_type(mapping_type: str | None) -> bool:
+    """Whether an xref ``mapping_type`` establishes entity identity.
+
+    Untyped rows (``None`` or blank, including legacy 1.0 bundles and
+    ``lexicon link`` overlay tables) mean an identity claim.
+    """
+    if mapping_type is None:
+        return True
+    cleaned = mapping_type.strip().lower()
+    return not cleaned or cleaned in _IDENTITY_MAPPING_TYPE_SET
+
+
+def identity_xref_sql(alias: str = "") -> str:
+    """SQL predicate matching identity xref rows (untyped or identity ``mapping_type``)."""
+    column = f"{alias}.mapping_type" if alias else "mapping_type"
+    allowed = ", ".join(f"'{kind}'" for kind in IDENTITY_MAPPING_TYPES)
+    return f"({column} IS NULL OR trim({column}) = '' OR lower(trim({column})) IN ({allowed}))"
+
+
 @dataclass(frozen=True, slots=True)
 class TableSpec:
     """Required and optional columns of one source table."""
@@ -144,13 +199,15 @@ TABLES: dict[str, TableSpec] = {
                 "valid_end_date",
                 "replaced_by",
                 "name_source",
+                "domain",
+                "standard_concept",
             ),
             mandatory=True,
         ),
         TableSpec(
             "synonyms",
             required=("vocabulary_id", "concept_code", "synonym"),
-            optional=("synonym_type", "source", "source_code"),
+            optional=("synonym_type", "source", "source_code", "language"),
         ),
         TableSpec(
             "relationships",
@@ -161,12 +218,12 @@ TABLES: dict[str, TableSpec] = {
                 "vocabulary_id_2",
                 "concept_code_2",
             ),
-            optional=("assertion_source",),
+            optional=("assertion_source", "qualifier"),
         ),
         TableSpec(
             "xrefs",
             required=("vocabulary_id", "concept_code", "key_type", "key_value"),
-            optional=("assertion_source",),
+            optional=("assertion_source", "mapping_type", "cardinality"),
         ),
         TableSpec(
             "definitions",
@@ -246,6 +303,8 @@ class LexiconManifest(BioSemAlignModel):
     vocabularies: list[VocabularyDeclaration] = Field(min_length=1)
     source_aliases: dict[str, str] = Field(default_factory=dict)
     relationship_families: list[list[str]] = Field(default_factory=list)
+    key_type_aliases: dict[str, str] = Field(default_factory=dict)
+    identity_key_types: list[str] = Field(default_factory=list)
     row_counts: dict[str, int] = Field(default_factory=dict)
     indexes: list[str] = Field(
         default_factory=lambda: ["exact", "bm25"],
@@ -274,6 +333,8 @@ class LexiconManifest(BioSemAlignModel):
             vocabularies=self.vocabularies,
             source_aliases=self.source_aliases,
             relationship_families=self.relationship_families,
+            key_type_aliases=self.key_type_aliases,
+            identity_key_types=self.identity_key_types,
         )
 
     def vocabulary(self, vocabulary_id: str) -> VocabularyDeclaration | None:
@@ -283,6 +344,13 @@ class LexiconManifest(BioSemAlignModel):
     def family(self, vocabulary_id: str) -> tuple[str, ...]:
         """The vocabulary and every vocabulary its relationships may cross into."""
         return family_of(vocabulary_id, self.relationship_families)
+
+    def default_equivalence_keys(self) -> list[str]:
+        """Served vocabulary IDs plus cross-vocabulary ``self_id`` identity key types."""
+        served = [v.vocabulary_id for v in self.vocabularies]
+        seen = {v.casefold() for v in served}
+        extras = [key for key in self.identity_key_types if key.casefold() not in seen]
+        return [*served, *extras]
 
 
 def merge_declarations(declarations: list[LexiconDeclaration]) -> LexiconDeclaration:
@@ -363,6 +431,8 @@ def bundle_digest(
     vocabularies: list[VocabularyDeclaration],
     source_aliases: dict[str, str],
     relationship_families: list[list[str]] | None = None,
+    key_type_aliases: dict[str, str] | None = None,
+    identity_key_types: list[str] | None = None,
 ) -> str:
     payload: dict[str, Any] = {
         "contract_version": contract_version,
@@ -371,8 +441,12 @@ def bundle_digest(
         "vocabularies": [v.model_dump(mode="json") for v in vocabularies],
         "source_aliases": dict(sorted(source_aliases.items())),
     }
-    # Families change what a bundle's relationships mean, so they are pinned —
-    # but only when declared, keeping every earlier bundle's digest stable.
+    # Families and key metadata change what a bundle means, so they are pinned —
+    # but only when non-empty, keeping every earlier bundle's digest stable.
     if relationship_families:
         payload["relationship_families"] = [list(f) for f in relationship_families]
+    if key_type_aliases:
+        payload["key_type_aliases"] = dict(sorted(key_type_aliases.items()))
+    if identity_key_types:
+        payload["identity_key_types"] = sorted(identity_key_types)
     return stable_digest(payload)

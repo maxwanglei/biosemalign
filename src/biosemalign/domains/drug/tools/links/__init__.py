@@ -60,7 +60,7 @@ from biosemalign.knowledge.lexicon.build import (
     load_declaration,
     require_duckdb,
 )
-from biosemalign.knowledge.lexicon.contract import LexiconDeclaration
+from biosemalign.knowledge.lexicon.contract import LexiconDeclaration, identity_xref_sql
 
 __all__ = ["LINK_OVERLAYS", "LinkReport", "RuleResult", "derive_links"]
 
@@ -101,8 +101,9 @@ def derive_links(
     """Derive link overlays for the dictionary in ``base`` from the given sources.
 
     Every source is optional; rules whose source is absent are reported as
-    skipped. R1 (through the dictionary's own OMOP ``Maps to`` keys), R2, and
-    X4 need nothing beyond the dictionary.
+    skipped. R1 (through the dictionary's own OMOP ``Maps to`` keys), R2, R3
+    (through the dictionary's own ``brand_name_of`` relationships), and X4 need
+    nothing beyond the dictionary.
     """
     duckdb = require_duckdb()
     base_dir = Path(base)
@@ -145,13 +146,7 @@ def derive_links(
             )
         rule_precise_ingredients(context, athena=athena is not None)
         rule_multiple_ingredients(context, athena=athena is not None)
-        if athena is not None:
-            rule_brand_names(context)
-        else:
-            context.skip(
-                RuleResult("R3", "Brand name (BN) → its products' ingredients", "internal"),
-                "needs Athena (brand-to-product relationships)",
-            )
+        rule_brand_names(context, athena=athena is not None)
 
         if unii is not None:
             unii_path = Path(unii)
@@ -231,7 +226,8 @@ def _load_base(context: LinkContext, base: Path) -> None:
     )
     con.execute(
         "CREATE TABLE base_xrefs AS SELECT vocabulary_id, concept_code, trim(key_type) AS "
-        "key_type, trim(key_value) AS key_value FROM typed_xrefs"
+        "key_type, trim(key_value) AS key_value, NULLIF(lower(trim(mapping_type)), '') AS "
+        "mapping_type FROM typed_xrefs"
     )
     for table in ("concepts", "synonyms", "relationships", "xrefs"):
         con.execute(f"DROP TABLE typed_{table}")
@@ -277,8 +273,8 @@ def _write_overlays(con: Any, output: Path) -> dict[str, int]:
             "AS assertion_source FROM emit_xrefs e WHERE e.overlay = ? AND NOT EXISTS ("
             "SELECT 1 FROM base_xrefs b WHERE b.vocabulary_id = e.vocabulary_id "
             "AND b.concept_code = e.concept_code AND b.key_type = e.key_type "
-            "AND b.key_value = e.key_value) GROUP BY vocabulary_id, concept_code, key_type, "
-            "key_value ORDER BY ALL",
+            f"AND b.key_value = e.key_value AND {identity_xref_sql('b')}) "
+            "GROUP BY vocabulary_id, concept_code, key_type, key_value ORDER BY ALL",
             [overlay],
         )
         rows[overlay] = _copy(con, f"out_{overlay}", directory / "xrefs.parquet")

@@ -81,7 +81,7 @@
           "retriever_version": "0.1.0",
           "routing_policy_version": "0.3.0",
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -111,7 +111,7 @@
                       "merge": "priority"
                     },
                     "uses_model": false,
-                    "version": "0.2.0"
+                    "version": "0.3.0"
                   },
                   {
                     "kind": "resolve",
@@ -135,7 +135,7 @@
                 "version": "0.1.0"
               }
             ],
-            "workflow_id": "b31ccc9dc38f7a38"
+            "workflow_id": "542daafeae6bf13c"
           }
         },
         "rationale": "selected 1001 (ExampleAlpha) from IN 1001",
@@ -170,7 +170,7 @@
         ],
         "routing_status": "AUTO_ACCEPT",
         "sau_id": "SAU-F7F09A089A3F962DE80E960E0526ACB3",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [
           {
             "concept_class": "IN",
@@ -340,7 +340,7 @@
           }
         ],
         "sau_id": "SAU-F7F09A089A3F962DE80E960E0526ACB3",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "umls_guidance": []
       },
       "mapping_key": "MAP-A47DCBF127C85D22BA6C7A6BEFFE80F5",
@@ -371,7 +371,7 @@
         "relationship_to_source": "EXACT",
         "requested_human_review": false,
         "sau_id": "SAU-F7F09A089A3F962DE80E960E0526ACB3",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [
           {
             "concept_class": "IN",
@@ -474,7 +474,7 @@
           "retriever_version": null,
           "routing_policy_version": null,
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": null,
@@ -493,7 +493,7 @@
           ]
         },
         "sau_id": "SAU-F7F09A089A3F962DE80E960E0526ACB3",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "source": {
           "column_name": null,
           "extensions": {},
@@ -516,7 +516,7 @@
           "target_terminology": "RxNorm"
         }
       },
-      "schema_version": "0.4.0",
+      "schema_version": "0.5.0",
       "validation": {
         "findings": [],
         "rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -542,7 +542,7 @@
       }
     ],
     "row_number": 1,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": "ExampleAlpha",
     "status": "success"
   },
@@ -635,7 +635,7 @@
           "retriever_version": "0.1.0",
           "routing_policy_version": "0.3.0",
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -665,7 +665,7 @@
                       "merge": "priority"
                     },
                     "uses_model": false,
-                    "version": "0.2.0"
+                    "version": "0.3.0"
                   },
                   {
                     "kind": "resolve",
@@ -689,7 +689,7 @@
                 "version": "0.1.0"
               }
             ],
-            "workflow_id": "b31ccc9dc38f7a38"
+            "workflow_id": "542daafeae6bf13c"
           }
         },
         "rationale": "selected 1001 (ExampleAlpha) from SBD 2001",
@@ -724,7 +724,7 @@
         ],
         "routing_status": "AUTO_ACCEPT",
         "sau_id": "SAU-DB6864D14B8679277D2A7FCEC57D5ADC",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [
           {
             "concept_class": "IN",
@@ -1124,7 +1124,7 @@
           }
         ],
         "sau_id": "SAU-DB6864D14B8679277D2A7FCEC57D5ADC",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "umls_guidance": []
       },
       "mapping_key": "MAP-593B35BF2F09436994CE7C8DDB011D47",
@@ -1162,7 +1162,7 @@
         "relationship_to_source": "TARGET_BROADER_THAN_SOURCE",
         "requested_human_review": false,
         "sau_id": "SAU-DB6864D14B8679277D2A7FCEC57D5ADC",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [
           {
             "concept_class": "IN",
@@ -1291,7 +1291,7 @@
           "retriever_version": null,
           "routing_policy_version": null,
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": null,
@@ -1310,7 +1310,7 @@
           ]
         },
         "sau_id": "SAU-DB6864D14B8679277D2A7FCEC57D5ADC",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "source": {
           "column_name": null,
           "extensions": {},
@@ -1333,7 +1333,7 @@
           "target_terminology": "RxNorm"
         }
       },
-      "schema_version": "0.4.0",
+      "schema_version": "0.5.0",
       "validation": {
         "findings": [
           {
@@ -1367,7 +1367,7 @@
       }
     ],
     "row_number": 2,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": "ExampleAlpha sodium 10 MG Oral Tablet [ExampleBrand]",
     "status": "success"
   },
@@ -1448,7 +1448,7 @@
           "retriever_version": "0.1.0",
           "routing_policy_version": "0.3.0",
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -1478,7 +1478,7 @@
                       "merge": "priority"
                     },
                     "uses_model": false,
-                    "version": "0.2.0"
+                    "version": "0.3.0"
                   },
                   {
                     "kind": "resolve",
@@ -1502,7 +1502,7 @@
                 "version": "0.1.0"
               }
             ],
-            "workflow_id": "b31ccc9dc38f7a38"
+            "workflow_id": "542daafeae6bf13c"
           }
         },
         "rationale": "2002 resolves to 2 ingredients: ExampleBeta (1002), ExampleAlpha (1001)",
@@ -1537,7 +1537,7 @@
         ],
         "routing_status": "AUTO_ACCEPT",
         "sau_id": "SAU-7B05C51D8B1F63262E3AD2B50FCDD56B",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [
           {
             "concept_class": "IN",
@@ -1832,7 +1832,7 @@
           }
         ],
         "sau_id": "SAU-7B05C51D8B1F63262E3AD2B50FCDD56B",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "umls_guidance": []
       },
       "mapping_key": "MAP-CF08BE99C156F3B7407E0F6F10CB6582",
@@ -1858,7 +1858,7 @@
         "relationship_to_source": "MULTIPLE_COMPONENTS_REQUIRED",
         "requested_human_review": false,
         "sau_id": "SAU-7B05C51D8B1F63262E3AD2B50FCDD56B",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [
           {
             "concept_class": "IN",
@@ -1981,7 +1981,7 @@
           "retriever_version": null,
           "routing_policy_version": null,
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": null,
@@ -2000,7 +2000,7 @@
           ]
         },
         "sau_id": "SAU-7B05C51D8B1F63262E3AD2B50FCDD56B",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "source": {
           "column_name": null,
           "extensions": {},
@@ -2023,7 +2023,7 @@
           "target_terminology": "RxNorm"
         }
       },
-      "schema_version": "0.4.0",
+      "schema_version": "0.5.0",
       "validation": {
         "findings": [
           {
@@ -2064,7 +2064,7 @@
       }
     ],
     "row_number": 3,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": "ExampleAlpha / ExampleBeta",
     "status": "success"
   },
@@ -2152,7 +2152,7 @@
           "retriever_version": "0.1.0",
           "routing_policy_version": "0.3.0",
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -2182,7 +2182,7 @@
                       "merge": "priority"
                     },
                     "uses_model": false,
-                    "version": "0.2.0"
+                    "version": "0.3.0"
                   },
                   {
                     "kind": "resolve",
@@ -2206,7 +2206,7 @@
                 "version": "0.1.0"
               }
             ],
-            "workflow_id": "b31ccc9dc38f7a38"
+            "workflow_id": "542daafeae6bf13c"
           }
         },
         "rationale": "selected 1001 (ExampleAlpha) from PIN 1101",
@@ -2241,7 +2241,7 @@
         ],
         "routing_status": "AUTO_ACCEPT",
         "sau_id": "SAU-5264AD5A1AE3F4D1E73CE61913F19EB8",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [
           {
             "concept_class": "IN",
@@ -2466,7 +2466,7 @@
           }
         ],
         "sau_id": "SAU-5264AD5A1AE3F4D1E73CE61913F19EB8",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "umls_guidance": []
       },
       "mapping_key": "MAP-8A64DEF77B120CA0268C426617DEC10F",
@@ -2499,7 +2499,7 @@
         "relationship_to_source": "TARGET_BROADER_THAN_SOURCE",
         "requested_human_review": false,
         "sau_id": "SAU-5264AD5A1AE3F4D1E73CE61913F19EB8",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [
           {
             "concept_class": "IN",
@@ -2613,7 +2613,7 @@
           "retriever_version": null,
           "routing_policy_version": null,
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": null,
@@ -2632,7 +2632,7 @@
           ]
         },
         "sau_id": "SAU-5264AD5A1AE3F4D1E73CE61913F19EB8",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "source": {
           "column_name": null,
           "extensions": {},
@@ -2655,7 +2655,7 @@
           "target_terminology": "RxNorm"
         }
       },
-      "schema_version": "0.4.0",
+      "schema_version": "0.5.0",
       "validation": {
         "findings": [
           {
@@ -2689,7 +2689,7 @@
       }
     ],
     "row_number": 4,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": "ExampleAlpha sodium",
     "status": "success"
   },
@@ -2762,7 +2762,7 @@
           "retriever_version": "0.1.0",
           "routing_policy_version": "0.3.0",
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -2792,7 +2792,7 @@
                       "merge": "priority"
                     },
                     "uses_model": false,
-                    "version": "0.2.0"
+                    "version": "0.3.0"
                   },
                   {
                     "kind": "resolve",
@@ -2816,7 +2816,7 @@
                 "version": "0.1.0"
               }
             ],
-            "workflow_id": "b31ccc9dc38f7a38"
+            "workflow_id": "542daafeae6bf13c"
           }
         },
         "rationale": "no RxNorm candidate was retrieved for 'UNMAPPABLE EXAMPLE' on any enabled channel",
@@ -2851,7 +2851,7 @@
         ],
         "routing_status": "ABSTAIN",
         "sau_id": "SAU-59D73D27B3EDC17E4E9CA6654EFDBCD7",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [],
         "semantic_loss": [],
         "source_level_concept": null,
@@ -2946,7 +2946,7 @@
           }
         ],
         "sau_id": "SAU-59D73D27B3EDC17E4E9CA6654EFDBCD7",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "umls_guidance": []
       },
       "mapping_key": "MAP-DA382C6243671D7B9B0E9477C5DDD87A",
@@ -2964,7 +2964,7 @@
         "relationship_to_source": "UNSUPPORTED_MAPPING",
         "requested_human_review": false,
         "sau_id": "SAU-59D73D27B3EDC17E4E9CA6654EFDBCD7",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [],
         "semantic_loss": [],
         "source_level_concept": null,
@@ -3049,7 +3049,7 @@
           "retriever_version": null,
           "routing_policy_version": null,
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": null,
@@ -3068,7 +3068,7 @@
           ]
         },
         "sau_id": "SAU-59D73D27B3EDC17E4E9CA6654EFDBCD7",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "source": {
           "column_name": null,
           "extensions": {},
@@ -3091,7 +3091,7 @@
           "target_terminology": "RxNorm"
         }
       },
-      "schema_version": "0.4.0",
+      "schema_version": "0.5.0",
       "validation": {
         "findings": [],
         "rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -3117,7 +3117,7 @@
       }
     ],
     "row_number": 5,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": "UNMAPPABLE EXAMPLE",
     "status": "success"
   },
@@ -3190,7 +3190,7 @@
           "retriever_version": "0.1.0",
           "routing_policy_version": "0.3.0",
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -3220,7 +3220,7 @@
                       "merge": "priority"
                     },
                     "uses_model": false,
-                    "version": "0.2.0"
+                    "version": "0.3.0"
                   },
                   {
                     "kind": "resolve",
@@ -3244,7 +3244,7 @@
                 "version": "0.1.0"
               }
             ],
-            "workflow_id": "b31ccc9dc38f7a38"
+            "workflow_id": "542daafeae6bf13c"
           }
         },
         "rationale": "best candidate 8001 ('Unrelated') has lexical similarity 0.00 to 'ZZZQQQ 999', below the rejection floor 0.30, and no exact or spelling-corrected match corroborates it",
@@ -3279,7 +3279,7 @@
         ],
         "routing_status": "ABSTAIN",
         "sau_id": "SAU-D4A7A7055FB1C51E79AFDD8602F3328E",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [],
         "semantic_loss": [],
         "source_level_concept": null,
@@ -3431,7 +3431,7 @@
           }
         ],
         "sau_id": "SAU-D4A7A7055FB1C51E79AFDD8602F3328E",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "umls_guidance": []
       },
       "mapping_key": "MAP-21EF9ECD797A3E161471539967975304",
@@ -3449,7 +3449,7 @@
         "relationship_to_source": "UNSUPPORTED_MAPPING",
         "requested_human_review": false,
         "sau_id": "SAU-D4A7A7055FB1C51E79AFDD8602F3328E",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [],
         "semantic_loss": [],
         "source_level_concept": null,
@@ -3534,7 +3534,7 @@
           "retriever_version": null,
           "routing_policy_version": null,
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": null,
@@ -3553,7 +3553,7 @@
           ]
         },
         "sau_id": "SAU-D4A7A7055FB1C51E79AFDD8602F3328E",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "source": {
           "column_name": null,
           "extensions": {},
@@ -3576,7 +3576,7 @@
           "target_terminology": "RxNorm"
         }
       },
-      "schema_version": "0.4.0",
+      "schema_version": "0.5.0",
       "validation": {
         "findings": [],
         "rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -3602,7 +3602,7 @@
       }
     ],
     "row_number": 6,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": "ZZZQQQ 999",
     "status": "success"
   },
@@ -3675,7 +3675,7 @@
           "retriever_version": "0.1.0",
           "routing_policy_version": "0.3.0",
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -3705,7 +3705,7 @@
                       "merge": "priority"
                     },
                     "uses_model": false,
-                    "version": "0.2.0"
+                    "version": "0.3.0"
                   },
                   {
                     "kind": "resolve",
@@ -3729,7 +3729,7 @@
                 "version": "0.1.0"
               }
             ],
-            "workflow_id": "b31ccc9dc38f7a38"
+            "workflow_id": "542daafeae6bf13c"
           }
         },
         "rationale": "deterministic result requires relationship RELATED_NOT_EQUIVALENT, which profile faers_drug_normalization does not permit",
@@ -3765,7 +3765,7 @@
         ],
         "routing_status": "HUMAN_REVIEW",
         "sau_id": "SAU-92C52FCD973BE3E78978C0C836F9DF8E",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [],
         "semantic_loss": [],
         "source_level_concept": null,
@@ -3896,7 +3896,7 @@
           }
         ],
         "sau_id": "SAU-92C52FCD973BE3E78978C0C836F9DF8E",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "umls_guidance": []
       },
       "mapping_key": "MAP-55635FDC49069400AF5747913A907341",
@@ -3914,7 +3914,7 @@
         "relationship_to_source": "UNSUPPORTED_MAPPING",
         "requested_human_review": true,
         "sau_id": "SAU-92C52FCD973BE3E78978C0C836F9DF8E",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [],
         "semantic_loss": [],
         "source_level_concept": null,
@@ -3999,7 +3999,7 @@
           "retriever_version": null,
           "routing_policy_version": null,
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": null,
@@ -4018,7 +4018,7 @@
           ]
         },
         "sau_id": "SAU-92C52FCD973BE3E78978C0C836F9DF8E",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "source": {
           "column_name": null,
           "extensions": {},
@@ -4041,7 +4041,7 @@
           "target_terminology": "RxNorm"
         }
       },
-      "schema_version": "0.4.0",
+      "schema_version": "0.5.0",
       "validation": {
         "findings": [],
         "rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -4067,7 +4067,7 @@
       }
     ],
     "row_number": 7,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": "ExampleRetired",
     "status": "success"
   },
@@ -4157,7 +4157,7 @@
           "retriever_version": "0.1.0",
           "routing_policy_version": "0.3.0",
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -4187,7 +4187,7 @@
                       "merge": "priority"
                     },
                     "uses_model": false,
-                    "version": "0.2.0"
+                    "version": "0.3.0"
                   },
                   {
                     "kind": "resolve",
@@ -4211,7 +4211,7 @@
                 "version": "0.1.0"
               }
             ],
-            "workflow_id": "b31ccc9dc38f7a38"
+            "workflow_id": "542daafeae6bf13c"
           }
         },
         "rationale": "selected 1001 (ExampleAlpha) from BN 3002",
@@ -4246,7 +4246,7 @@
         ],
         "routing_status": "HUMAN_REVIEW",
         "sau_id": "SAU-B60EA528DF297DEBD455CB7698A768E7",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [
           {
             "concept_class": "IN",
@@ -4540,7 +4540,7 @@
           }
         ],
         "sau_id": "SAU-B60EA528DF297DEBD455CB7698A768E7",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "umls_guidance": []
       },
       "mapping_key": "MAP-B5D1B0730D82877AD8E16293E4832F62",
@@ -4575,7 +4575,7 @@
         "relationship_to_source": "TARGET_BROADER_THAN_SOURCE",
         "requested_human_review": false,
         "sau_id": "SAU-B60EA528DF297DEBD455CB7698A768E7",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [
           {
             "concept_class": "IN",
@@ -4694,7 +4694,7 @@
           "retriever_version": null,
           "routing_policy_version": null,
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": null,
@@ -4713,7 +4713,7 @@
           ]
         },
         "sau_id": "SAU-B60EA528DF297DEBD455CB7698A768E7",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "source": {
           "column_name": null,
           "extensions": {},
@@ -4736,7 +4736,7 @@
           "target_terminology": "RxNorm"
         }
       },
-      "schema_version": "0.4.0",
+      "schema_version": "0.5.0",
       "validation": {
         "findings": [
           {
@@ -4770,7 +4770,7 @@
       }
     ],
     "row_number": 8,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": "ExampleAmbiguous",
     "status": "success"
   },
@@ -4843,7 +4843,7 @@
           "retriever_version": "0.1.0",
           "routing_policy_version": "0.3.0",
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -4873,7 +4873,7 @@
                       "merge": "priority"
                     },
                     "uses_model": false,
-                    "version": "0.2.0"
+                    "version": "0.3.0"
                   },
                   {
                     "kind": "resolve",
@@ -4897,7 +4897,7 @@
                 "version": "0.1.0"
               }
             ],
-            "workflow_id": "b31ccc9dc38f7a38"
+            "workflow_id": "542daafeae6bf13c"
           }
         },
         "rationale": "deterministic result requires relationship RELATED_NOT_EQUIVALENT, which profile faers_drug_normalization does not permit",
@@ -4933,7 +4933,7 @@
         ],
         "routing_status": "HUMAN_REVIEW",
         "sau_id": "SAU-02B1CCFD4554BC377E9393D67811E257",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [],
         "semantic_loss": [],
         "source_level_concept": null,
@@ -5064,7 +5064,7 @@
           }
         ],
         "sau_id": "SAU-02B1CCFD4554BC377E9393D67811E257",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "umls_guidance": []
       },
       "mapping_key": "MAP-A3742B3D23C8CFBC0EAF105A18DBE3D8",
@@ -5082,7 +5082,7 @@
         "relationship_to_source": "UNSUPPORTED_MAPPING",
         "requested_human_review": true,
         "sau_id": "SAU-02B1CCFD4554BC377E9393D67811E257",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [],
         "semantic_loss": [],
         "source_level_concept": null,
@@ -5167,7 +5167,7 @@
           "retriever_version": null,
           "routing_policy_version": null,
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": null,
@@ -5186,7 +5186,7 @@
           ]
         },
         "sau_id": "SAU-02B1CCFD4554BC377E9393D67811E257",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "source": {
           "column_name": null,
           "extensions": {},
@@ -5209,7 +5209,7 @@
           "target_terminology": "RxNorm"
         }
       },
-      "schema_version": "0.4.0",
+      "schema_version": "0.5.0",
       "validation": {
         "findings": [],
         "rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -5235,7 +5235,7 @@
       }
     ],
     "row_number": 9,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": "ExampleUnsupported 10 MG Oral Tablet",
     "status": "success"
   },
@@ -5260,7 +5260,7 @@
       }
     ],
     "row_number": 10,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": "  ",
     "status": "skipped"
   },
@@ -5346,7 +5346,7 @@
           "retriever_version": "0.1.0",
           "routing_policy_version": "0.3.0",
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -5376,7 +5376,7 @@
                       "merge": "priority"
                     },
                     "uses_model": false,
-                    "version": "0.2.0"
+                    "version": "0.3.0"
                   },
                   {
                     "kind": "resolve",
@@ -5400,7 +5400,7 @@
                 "version": "0.1.0"
               }
             ],
-            "workflow_id": "b31ccc9dc38f7a38"
+            "workflow_id": "542daafeae6bf13c"
           }
         },
         "rationale": "selected 1001 (ExampleAlpha) from IN 1001",
@@ -5435,7 +5435,7 @@
         ],
         "routing_status": "AUTO_ACCEPT",
         "sau_id": "SAU-3F177338C15A56F0269F0BFC976131A6",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [
           {
             "concept_class": "IN",
@@ -5605,7 +5605,7 @@
           }
         ],
         "sau_id": "SAU-3F177338C15A56F0269F0BFC976131A6",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "umls_guidance": []
       },
       "mapping_key": "MAP-A47DCBF127C85D22BA6C7A6BEFFE80F5",
@@ -5636,7 +5636,7 @@
         "relationship_to_source": "EXACT",
         "requested_human_review": false,
         "sau_id": "SAU-3F177338C15A56F0269F0BFC976131A6",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [
           {
             "concept_class": "IN",
@@ -5739,7 +5739,7 @@
           "retriever_version": null,
           "routing_policy_version": null,
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": null,
@@ -5758,7 +5758,7 @@
           ]
         },
         "sau_id": "SAU-3F177338C15A56F0269F0BFC976131A6",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "source": {
           "column_name": null,
           "extensions": {},
@@ -5781,7 +5781,7 @@
           "target_terminology": "RxNorm"
         }
       },
-      "schema_version": "0.4.0",
+      "schema_version": "0.5.0",
       "validation": {
         "findings": [],
         "rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -5807,7 +5807,7 @@
       }
     ],
     "row_number": 11,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": "ExampleAlpha",
     "status": "success"
   },
@@ -5893,7 +5893,7 @@
           "retriever_version": "0.1.0",
           "routing_policy_version": "0.3.0",
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -5923,7 +5923,7 @@
                       "merge": "priority"
                     },
                     "uses_model": false,
-                    "version": "0.2.0"
+                    "version": "0.3.0"
                   },
                   {
                     "kind": "resolve",
@@ -5947,7 +5947,7 @@
                 "version": "0.1.0"
               }
             ],
-            "workflow_id": "b31ccc9dc38f7a38"
+            "workflow_id": "542daafeae6bf13c"
           }
         },
         "rationale": "selected 1001 (ExampleAlpha) from IN 1001",
@@ -5982,7 +5982,7 @@
         ],
         "routing_status": "AUTO_ACCEPT",
         "sau_id": "SAU-E7C92D8920B407181036E4E151E968EB",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [
           {
             "concept_class": "IN",
@@ -6152,7 +6152,7 @@
           }
         ],
         "sau_id": "SAU-E7C92D8920B407181036E4E151E968EB",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "umls_guidance": []
       },
       "mapping_key": "MAP-A47DCBF127C85D22BA6C7A6BEFFE80F5",
@@ -6183,7 +6183,7 @@
         "relationship_to_source": "EXACT",
         "requested_human_review": false,
         "sau_id": "SAU-E7C92D8920B407181036E4E151E968EB",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [
           {
             "concept_class": "IN",
@@ -6286,7 +6286,7 @@
           "retriever_version": null,
           "routing_policy_version": null,
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": null,
@@ -6305,7 +6305,7 @@
           ]
         },
         "sau_id": "SAU-E7C92D8920B407181036E4E151E968EB",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "source": {
           "column_name": null,
           "extensions": {},
@@ -6328,7 +6328,7 @@
           "target_terminology": "RxNorm"
         }
       },
-      "schema_version": "0.4.0",
+      "schema_version": "0.5.0",
       "validation": {
         "findings": [],
         "rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -6354,7 +6354,7 @@
       }
     ],
     "row_number": 12,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": "  ExampleAlpha\t ",
     "status": "success"
   },
@@ -6440,7 +6440,7 @@
           "retriever_version": "0.1.0",
           "routing_policy_version": "0.3.0",
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -6470,7 +6470,7 @@
                       "merge": "priority"
                     },
                     "uses_model": false,
-                    "version": "0.2.0"
+                    "version": "0.3.0"
                   },
                   {
                     "kind": "resolve",
@@ -6494,7 +6494,7 @@
                 "version": "0.1.0"
               }
             ],
-            "workflow_id": "b31ccc9dc38f7a38"
+            "workflow_id": "542daafeae6bf13c"
           }
         },
         "rationale": "selected 1001 (ExampleAlpha) from IN 1001",
@@ -6529,7 +6529,7 @@
         ],
         "routing_status": "AUTO_ACCEPT",
         "sau_id": "SAU-D518D45E3BEF58C559A261E002CA35D7",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [
           {
             "concept_class": "IN",
@@ -6699,7 +6699,7 @@
           }
         ],
         "sau_id": "SAU-D518D45E3BEF58C559A261E002CA35D7",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "umls_guidance": []
       },
       "mapping_key": "MAP-12687326B3269E95A172BAFDD4B99DA9",
@@ -6730,7 +6730,7 @@
         "relationship_to_source": "EXACT",
         "requested_human_review": false,
         "sau_id": "SAU-D518D45E3BEF58C559A261E002CA35D7",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [
           {
             "concept_class": "IN",
@@ -6833,7 +6833,7 @@
           "retriever_version": null,
           "routing_policy_version": null,
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": null,
@@ -6852,7 +6852,7 @@
           ]
         },
         "sau_id": "SAU-D518D45E3BEF58C559A261E002CA35D7",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "source": {
           "column_name": null,
           "extensions": {},
@@ -6875,7 +6875,7 @@
           "target_terminology": "RxNorm"
         }
       },
-      "schema_version": "0.4.0",
+      "schema_version": "0.5.0",
       "validation": {
         "findings": [],
         "rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -6901,7 +6901,7 @@
       }
     ],
     "row_number": 13,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": "ExampelAlpha",
     "status": "success"
   },
@@ -6926,7 +6926,7 @@
       }
     ],
     "row_number": 14,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": "ExampleMissingSnapshot",
     "status": "error"
   },
@@ -7012,7 +7012,7 @@
           "retriever_version": "0.1.0",
           "routing_policy_version": "0.3.0",
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -7042,7 +7042,7 @@
                       "merge": "priority"
                     },
                     "uses_model": false,
-                    "version": "0.2.0"
+                    "version": "0.3.0"
                   },
                   {
                     "kind": "resolve",
@@ -7066,7 +7066,7 @@
                 "version": "0.1.0"
               }
             ],
-            "workflow_id": "b31ccc9dc38f7a38"
+            "workflow_id": "542daafeae6bf13c"
           }
         },
         "rationale": "selected 1002 (ExampleBeta) from IN 1002",
@@ -7101,7 +7101,7 @@
         ],
         "routing_status": "AUTO_ACCEPT",
         "sau_id": "SAU-281DC325A71B133BB50C8930CB17F6C8",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [
           {
             "concept_class": "IN",
@@ -7271,7 +7271,7 @@
           }
         ],
         "sau_id": "SAU-281DC325A71B133BB50C8930CB17F6C8",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "umls_guidance": []
       },
       "mapping_key": "MAP-B8B4A1DD10C195A68B31A1F91E8CE0F0",
@@ -7302,7 +7302,7 @@
         "relationship_to_source": "EXACT",
         "requested_human_review": false,
         "sau_id": "SAU-281DC325A71B133BB50C8930CB17F6C8",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "selected_concepts": [
           {
             "concept_class": "IN",
@@ -7405,7 +7405,7 @@
           "retriever_version": null,
           "routing_policy_version": null,
           "run_id": "<run_id>",
-          "schema_version": "0.4.0",
+          "schema_version": "0.5.0",
           "source_adapter": "structured_field",
           "source_adapter_version": "0.1.0",
           "validation_rules_version": null,
@@ -7424,7 +7424,7 @@
           ]
         },
         "sau_id": "SAU-281DC325A71B133BB50C8930CB17F6C8",
-        "schema_version": "0.4.0",
+        "schema_version": "0.5.0",
         "source": {
           "column_name": null,
           "extensions": {},
@@ -7447,7 +7447,7 @@
           "target_terminology": "RxNorm"
         }
       },
-      "schema_version": "0.4.0",
+      "schema_version": "0.5.0",
       "validation": {
         "findings": [],
         "rules_version": "0.1.0+drug.semantics@0.1.0",
@@ -7473,7 +7473,7 @@
       }
     ],
     "row_number": 15,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": "ExampleBeta",
     "status": "success"
   },
@@ -7498,7 +7498,7 @@
       }
     ],
     "row_number": 16,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": null,
     "status": "error"
   },
@@ -7523,7 +7523,7 @@
       }
     ],
     "row_number": 17,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": "ExampleAlpha",
     "status": "error"
   },
@@ -7548,7 +7548,7 @@
       }
     ],
     "row_number": 18,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": "ExampleAlpha",
     "status": "error"
   },
@@ -7573,7 +7573,7 @@
       }
     ],
     "row_number": 19,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": "ExampleAlpha",
     "status": "error"
   },
@@ -7598,7 +7598,7 @@
       }
     ],
     "row_number": 20,
-    "schema_version": "0.4.0",
+    "schema_version": "0.5.0",
     "source_value": null,
     "status": "error"
   }
